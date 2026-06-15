@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 from api.config import router as config_router
+from api.tasks import router as tasks_router
 
 
 def create_app() -> FastAPI:
@@ -30,6 +31,7 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(config_router, prefix="/api")
+    app.include_router(tasks_router, prefix="/api")
 
     api_token = os.getenv("B2T_API_TOKEN", "")
     security = HTTPBearer(auto_error=False)
