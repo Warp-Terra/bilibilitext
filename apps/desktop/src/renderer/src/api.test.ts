@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   createBackendClient,
+  pollTaskWithUpdates,
   pollTaskUntilDone,
   ApiError,
   type BackendClient,
@@ -26,8 +27,10 @@ function makeFakeTask(overrides: Partial<TranscriptionTask> = {}): Transcription
     provider: 'fake',
     model: 'small',
     status: 'queued',
+    stage: '',
     progress: 0,
     message: '',
+    indeterminate: false,
     result_text: '',
     result_path: '',
     error_message: '',
@@ -199,5 +202,76 @@ describe('pollTaskUntilDone', () => {
     expect(result.status).toBe('completed')
     expect(result.result_text).toBe('done')
     expect(callCount).toBeGreaterThanOrEqual(3)
+  })
+})
+
+describe('pollTaskWithUpdates', () => {
+  const info = { port: 9999, token: 'test-token' }
+
+  it('每次轮询时调用 onUpdate', async () => {
+    const completedTask = makeFakeTask({ status: 'completed', result_text: 'done', stage: 'transcribing' })
+    const fetcher = createMockFetcher({
+      '/api/tasks/test-id': new Response(JSON.stringify(completedTask), { status: 200 }),
+    })
+    const client = createBackendClient(info, fetcher)
+    const updates: TranscriptionTask[] = []
+
+    const result = await pollTaskWithUpdates(client, 'test-id', (t) => updates.push(t), { interval: 10 })
+    expect(result.status).toBe('completed')
+    expect(updates.length).toBeGreaterThanOrEqual(1)
+    expect(updates[0].stage).toBe('transcribing')
+  })
+
+  it('queued → running → completed 流转中多次调用 onUpdate', async () => {
+    let callCount = 0
+    const fetcher: FetchFn = vi.fn(async () => {
+      callCount++
+      if (callCount <= 2) {
+        return new Response(
+          JSON.stringify(makeFakeTask({ status: 'queued', stage: 'queued', indeterminate: true })),
+          { status: 200 },
+        )
+      }
+      return new Response(
+        JSON.stringify(makeFakeTask({ status: 'completed', stage: 'completed', result_text: 'done', indeterminate: false })),
+        { status: 200 },
+      )
+    })
+    const client = createBackendClient(info, fetcher)
+    const updates: TranscriptionTask[] = []
+
+    await pollTaskWithUpdates(client, 'test-id', (t) => updates.push(t), { interval: 10 })
+    expect(updates.length).toBeGreaterThanOrEqual(3)
+    expect(updates[0].stage).toBe('queued')
+    expect(updates[0].indeterminate).toBe(true)
+    expect(updates[updates.length - 1].status).toBe('completed')
+    expect(updates[updates.length - 1].indeterminate).toBe(false)
+  })
+
+  it('任务 failed 时 onUpdate 被调用，不抛异常', async () => {
+    const failedTask = makeFakeTask({ status: 'failed', error_message: 'boom', stage: 'failed' })
+    const fetcher = createMockFetcher({
+      '/api/tasks/test-id': new Response(JSON.stringify(failedTask), { status: 200 }),
+    })
+    const client = createBackendClient(info, fetcher)
+    const updates: TranscriptionTask[] = []
+
+    const result = await pollTaskWithUpdates(client, 'test-id', (t) => updates.push(t), { interval: 10 })
+    expect(result.status).toBe('failed')
+    expect(result.error_message).toBe('boom')
+    expect(updates.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('超时时抛出异常', async () => {
+    const queuedTask = makeFakeTask({ status: 'queued' })
+    const fetcher: FetchFn = vi.fn(async () => {
+      return new Response(JSON.stringify(queuedTask), { status: 200 })
+    })
+    const client = createBackendClient(info, fetcher)
+    const updates: TranscriptionTask[] = []
+
+    await expect(
+      pollTaskWithUpdates(client, 'test-id', (t) => updates.push(t), { interval: 10, timeout: 30 }),
+    ).rejects.toThrow('任务查询超时')
   })
 })

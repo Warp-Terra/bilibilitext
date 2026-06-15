@@ -28,8 +28,10 @@ export interface TranscriptionTask {
   provider: string
   model: string
   status: string
+  stage: string
   progress: number
   message: string
+  indeterminate: boolean
   result_text: string
   result_path: string
   error_message: string
@@ -115,9 +117,10 @@ export interface PollOptions {
   timeout?: number
 }
 
-export async function pollTaskUntilDone(
+export async function pollTaskWithUpdates(
   client: BackendClient,
   taskId: string,
+  onUpdate: (task: TranscriptionTask) => void,
   options?: PollOptions,
 ): Promise<TranscriptionTask> {
   const interval = options?.interval ?? 1000
@@ -126,6 +129,7 @@ export async function pollTaskUntilDone(
 
   while (true) {
     const task = await client.get(`/api/tasks/${taskId}`) as TranscriptionTask
+    onUpdate(task)
 
     if (task.status === 'completed' || task.status === 'failed') {
       return task
@@ -137,4 +141,13 @@ export async function pollTaskUntilDone(
 
     await new Promise((resolve) => setTimeout(resolve, interval))
   }
+}
+
+/** @deprecated 使用 pollTaskWithUpdates 替代，支持实时进度更新 */
+export async function pollTaskUntilDone(
+  client: BackendClient,
+  taskId: string,
+  options?: PollOptions,
+): Promise<TranscriptionTask> {
+  return pollTaskWithUpdates(client, taskId, () => {}, options)
 }
