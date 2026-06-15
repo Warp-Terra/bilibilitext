@@ -35,11 +35,25 @@ pnpm install
 
 # 安装后端依赖
 cd ../backend
-uv sync --extra whisper --extra web --extra volcengine
+uv sync --extra whisper --extra volcengine
 
 # 导入上游 bili2text 核心（首次）
 # 上游源码已直接存放在 vendor/bili2text-core/，无需额外操作
 ```
+
+## WSL vs Windows 开发说明
+
+当前开发环境为 WSL（Linux），后端和测试均可在 WSL 内直接运行。
+
+| 场景 | WSL | Windows |
+|---|---|---|
+| 后端开发（`uvicorn`） | 直接运行 | 需 Windows Python + `uv` |
+| 后端测试（`pytest`） | 直接运行 | 需 Windows Python + `uv` |
+| 前端 typecheck/build/test | 直接运行 | 直接运行 |
+| Electron 窗口（`pnpm run dev`） | 需要 WSLg（Windows 11） | 直接运行 |
+| 最终打包（`pnpm run package`） | 不可用 | 仅 Windows 环境可用 |
+
+开发模式下 Electron 主进程写死使用 Linux Python 路径（`.venv/bin/python3`），如需在 Windows 原生跑 Electron dev，需修改 `apps/desktop/src/main/index.ts` 中 `IS_DEV` 分支对应的 backend 启动路径（`Scripts/python.exe`）。
 
 ## Whisper 开发说明
 
