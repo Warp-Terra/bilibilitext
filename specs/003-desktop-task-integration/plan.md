@@ -1,6 +1,6 @@
 # 003-desktop-task-integration — 桌面端任务 API 对接
 
-> **状态**：计划阶段（审阅完成，可执行）
+> **状态**：已完成
 > **目标**：让 Electron/React 前端真正调用 002 已完成的后端任务 API，打通前端提交任务和展示结果的闭环。
 > **前提**：002-backend-transcription-api 已完成（后端 /api/tasks 可用，8 个测试通过）。
 
@@ -342,17 +342,17 @@
 
 ## 验收标准
 
-- [ ] 前端可以成功获取 backend info 并创建 API client。
-- [ ] 前端可以成功加载 `/api/config`。
-- [ ] 首次启动向导保存的是新配置结构（`providers: ProviderConfig[]`），非旧格式。
-- [ ] Home 页面可输入 source。
-- [ ] Home 页面可选择 provider（fake / whisper / volcengine）和 model。
-- [ ] 点击“开始转写”后调用 `POST /api/tasks/transcribe`。
-- [ ] 前端能轮询 `GET /api/tasks/{task_id}` 直到 `completed` 或 `failed`。
-- [ ] `fake` provider 任务完成后展示 `result_text` 和 `result_path`。
-- [ ] 任务失败时展示 `error_message`。
-- [ ] source 为空时不发请求并提示用户。
-- [ ] API client 单元测试通过。
-- [ ] 前端 `tsc --noEmit` 通过。
-- [ ] 前端 `electron-vite build` 构建成功。
-- [ ] 后端 8 个已有测试仍全部通过。
+- [x] 前端可以成功获取 backend info 并创建 API client。
+- [x] 前端可以成功加载 `/api/config`。
+- [x] 首次启动向导保存的是新配置结构（`providers: ProviderConfig[]`），非旧格式。
+- [x] Home 页面可输入 source。
+- [x] Home 页面可选择 provider（fake / whisper / volcengine）和 model。
+- [x] 点击"开始转写"后调用 `POST /api/tasks/transcribe`。
+- [x] 前端能轮询 `GET /api/tasks/{task_id}` 直到 `completed` 或 `failed`。
+- [x] `fake` provider 任务完成后展示 `result_text` 和 `result_path`。
+- [x] 任务失败时展示 `error_message`。
+- [x] source 为空时不发请求并提示用户。
+- [x] API client 单元测试通过。
+- [x] 前端 `tsc --noEmit` 通过。
+- [x] 前端 `electron-vite build` 构建成功。
+- [x] 后端 8 个已有测试仍全部通过。
