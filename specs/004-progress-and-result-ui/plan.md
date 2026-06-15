@@ -1,6 +1,6 @@
 # 004-progress-and-result-ui — 任务进度与结果体验增强
 
-> **状态**：计划阶段
+> **状态**：已完成
 > **目标**：接入上游 `ProgressReporter` 实现实时进度推送，改造前端从"只等最终结果"变成"每次轮询都更新 UI"，补全进度条、阶段文案、结果预览增强。
 > **前提**：003-desktop-task-integration 已完成（前端 API client + Home 交互闭环可用，11 前端测试 + 8 后端测试通过）。
 
@@ -484,27 +484,27 @@ cd apps/backend && PYTHONPATH="" uv run python -m pytest -q
 
 ## 验收标准
 
-- [ ] 后端 `TaskStatus` enum 包含 `RUNNING`，`_on_progress` / `_run_transcription` 不再使用 `DOWNLOADING`/`EXTRACTING`/`TRANSCRIBING` 作为 status。
-- [ ] 后端 `TranscriptionTask` 包含 `stage`、`indeterminate` 字段。
-- [ ] 后端 `_run_transcription` 成功时调用 `reporter.completed()` 并设置 `result_text`/`result_path`，失败时调用 `reporter.failed()` 并设置 `error_message`。
-- [ ] `_on_progress` 所有更新在 `_lock` 内执行（线程安全）。
-- [ ] `GET /api/tasks/{task_id}` 响应包含 `stage` 和 `indeterminate`。
-- [ ] 前端 `TranscriptionTask` 类型对齐后端新模型。
-- [ ] 前端 `pollTaskWithUpdates` 每次轮询都调用 `onUpdate`（传递正常 task），网络/HTTP/超时抛异常。
-- [ ] Home 使用 `pollTaskWithUpdates`，任务运行时进度实时更新。
-- [ ] Home 显示进度条（`progress` 驱动宽度 + indeterminate 动画）。
-- [ ] Home 显示当前阶段中文文案（`stageLabel`）。
-- [ ] Home 显示运行状态 badge（queued / running / completed / failed），新增 `running` 状态样式和中文标签。
-- [ ] 复制按钮点击后有"已复制"反馈。
-- [ ] 任务失败时正确展示 `error_message`。
-- [ ] 结果文本为空时显示提示。
-- [ ] 前端测试 ≥13 个全部通过。
-- [ ] 后端测试 ≥10 个全部通过。
-- [ ] 前端 `tsc --noEmit` 通过。
-- [ ] 前端 `electron-vite build` 构建成功。
-- [ ] `docs/ARCHITECTURE.md` 反映当前实际架构。
-- [ ] `docs/DEVELOPMENT.md` 包含前端测试命令。
-- [ ] `docs/ROADMAP.md` 进度页标记完成，结果预览页标注"Home 内完成（独立页待后续）"。
+- [x] 后端 `TaskStatus` enum 包含 `RUNNING`，`_on_progress` / `_run_transcription` 不再使用 `DOWNLOADING`/`EXTRACTING`/`TRANSCRIBING` 作为 status。
+- [x] 后端 `TranscriptionTask` 包含 `stage`、`indeterminate` 字段。
+- [x] 后端 `_run_transcription` 成功时调用 `reporter.completed()` 并设置 `result_text`/`result_path`，失败时调用 `reporter.failed()` 并设置 `error_message`。
+- [x] `_on_progress` 所有更新在 `_lock` 内执行（线程安全）。
+- [x] `GET /api/tasks/{task_id}` 响应包含 `stage` 和 `indeterminate`。
+- [x] 前端 `TranscriptionTask` 类型对齐后端新模型。
+- [x] 前端 `pollTaskWithUpdates` 每次轮询都调用 `onUpdate`（传递正常 task），网络/HTTP/超时抛异常。
+- [x] Home 使用 `pollTaskWithUpdates`，任务运行时进度实时更新。
+- [x] Home 显示进度条（`progress` 驱动宽度 + indeterminate 动画）。
+- [x] Home 显示当前阶段中文文案（`stageLabel`）。
+- [x] Home 显示运行状态 badge（queued / running / completed / failed），新增 `running` 状态样式和中文标签。
+- [x] 复制按钮点击后有"已复制"反馈。
+- [x] 任务失败时正确展示 `error_message`。
+- [x] 结果文本为空时显示提示。
+- [x] 前端测试 ≥13 个全部通过。
+- [x] 后端测试 ≥10 个全部通过。
+- [x] 前端 `tsc --noEmit` 通过。
+- [x] 前端 `electron-vite build` 构建成功。
+- [x] `docs/ARCHITECTURE.md` 反映当前实际架构。
+- [x] `docs/DEVELOPMENT.md` 包含前端测试命令。
+- [x] `docs/ROADMAP.md` 进度页标记完成，结果预览页标注"Home 内完成（独立页待后续）"。
 
 ---
 
