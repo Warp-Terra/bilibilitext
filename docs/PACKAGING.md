@@ -1,5 +1,10 @@
 # PACKAGING.md — Windows 便携版打包方案
 
+## 源码管理说明
+
+上游 bili2text 核心代码直接存放在 `vendor/bili2text-core/` 中，作为普通文件提交到本仓库。
+构建时不需要 submodule checkout 或额外步骤。
+
 ## 目标产物
 
 `Bili2Text-Portable-x64.zip`

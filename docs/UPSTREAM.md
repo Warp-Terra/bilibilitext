@@ -12,7 +12,7 @@
 
 ```text
 vendor/
-  bili2text-core/           # 上游核心，挂载为 git submodule
+  bili2text-core/           # 上游核心，直接拷贝源码（非 submodule）
     src/b2t/
       pipeline.py
       downloaders/

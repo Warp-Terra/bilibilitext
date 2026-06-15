@@ -41,7 +41,7 @@ mkdir -p .github/workflows
 
 ### Task 4: 引入上游 bili2text 核心
 
-- 以 git submodule 方式引入 `lanbinleo/bili2text`。
+- 将上游核心模块复制到 `vendor/bili2text-core/`，作为普通源码管理（非 git submodule）。
 - 适配路径，增加 `B2T_APP_DIR`、`B2T_DATA_DIR`、`B2T_BIN_DIR` 环境变量读取。
 - 将上游核心模块挂载到 Python path。
 

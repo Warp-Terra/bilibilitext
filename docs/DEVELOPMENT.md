@@ -59,13 +59,13 @@ pnpm run build
 ```bash
 # 开发模式（热重载）
 cd apps/backend
-uv run uvicorn main:app --reload --host 127.0.0.1 --port 8765
+PYTHONPATH="" uv run uvicorn main:app --reload --host 127.0.0.1 --port 8765
 
-# 运行测试
-uv run pytest -v
+# 运行测试（需要清空 PYTHONPATH 以避免 ROS 等系统环境干扰）
+PYTHONPATH="" uv run python -m pytest -v
 
 # 运行特定测试
-uv run pytest tests/test_tasks.py -v
+PYTHONPATH="" uv run python -m pytest tests/test_tasks.py -v
 ```
 
 ### 集成测试
