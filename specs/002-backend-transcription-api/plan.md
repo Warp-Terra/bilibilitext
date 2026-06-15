@@ -30,7 +30,7 @@
 - Modify: `apps/backend/api/config.py:1-66`
 - Test: `apps/backend/tests/test_config.py`（更新）
 
-- [ ] **Step 1: 定义配置数据模型**
+- [x] **Step 1: 定义配置数据模型**
 
 用强类型替代裸 dict：
 
@@ -100,7 +100,7 @@ class AppConfigModel:
         return None
 ```
 
-- [ ] **Step 2: 更新 API 端点使用新模型**
+- [x] **Step 2: 更新 API 端点使用新模型**
 
 ```python
 # 接上面的 api/config.py
@@ -178,7 +178,7 @@ async def get_provider_config(name: str) -> dict:
     return asdict(provider)
 ```
 
-- [ ] **Step 3: 编写更新后的配置测试**
+- [x] **Step 3: 编写更新后的配置测试**
 
 ```python
 # tests/test_config.py
@@ -225,14 +225,14 @@ def test_save_and_load_config(tmp_path, monkeypatch):
     assert resp2.json()["providers"][1]["api_key"] == "sk-xxx"
 ```
 
-- [ ] **Step 4: 运行测试**
+- [x] **Step 4: 运行测试**
 
 ```bash
 cd apps/backend && PYTHONPATH="" uv run python -m pytest tests/test_config.py -v
 ```
 Expected: 2 tests pass
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add apps/backend/api/config.py apps/backend/tests/test_config.py
@@ -246,7 +246,7 @@ git commit -m "refactor: 用强类型配置模型替代裸 dict"
 **Files:**
 - Create: `apps/backend/tests/fakes.py`
 
-- [ ] **Step 1: 创建 fake downloader**
+- [x] **Step 1: 创建 fake downloader**
 
 ```python
 # tests/fakes.py
@@ -302,7 +302,7 @@ class FakeTranscriber(Transcriber):
         }
 ```
 
-- [ ] **Step 2: 验证 fake 组件可被 pipeline 使用**
+- [x] **Step 2: 验证 fake 组件可被 pipeline 使用**
 
 ```python
 # 追加到 tests/fakes.py
@@ -317,7 +317,7 @@ def build_fake_pipeline(settings: Settings) -> B2TPipeline:
     )
 ```
 
-- [ ] **Step 3: 提交**
+- [x] **Step 3: 提交**
 
 ```bash
 git add apps/backend/tests/fakes.py
@@ -332,7 +332,7 @@ git commit -m "test: 添加 fake downloader/transcriber 测试工具"
 - Create: `apps/backend/services/transcription.py`
 - Modify: `apps/backend/b2t_adapter.py`
 
-- [ ] **Step 1: 更新 b2t_adapter**
+- [x] **Step 1: 更新 b2t_adapter**
 
 ```python
 # 在 b2t_adapter.py 中替换 build_pipeline 函数
@@ -370,7 +370,7 @@ def build_pipeline(provider_cfg, settings):
     )
 ```
 
-- [ ] **Step 2: 创建转写服务**
+- [x] **Step 2: 创建转写服务**
 
 ```python
 # apps/backend/services/transcription.py
@@ -473,7 +473,7 @@ class TranscriptionService:
         return _load_config()
 ```
 
-- [ ] **Step 3: 提交**
+- [x] **Step 3: 提交**
 
 ```bash
 git add apps/backend/services/transcription.py apps/backend/b2t_adapter.py
@@ -488,7 +488,7 @@ git commit -m "feat: 添加转写服务，支持异步任务执行"
 - Create: `apps/backend/api/tasks.py`
 - Modify: `apps/backend/main.py`（注册 router）
 
-- [ ] **Step 1: 创建任务 API**
+- [x] **Step 1: 创建任务 API**
 
 ```python
 # apps/backend/api/tasks.py
@@ -561,7 +561,7 @@ async def get_task(task_id: str) -> dict:
     }
 ```
 
-- [ ] **Step 2: 注册 router 到 main.py**
+- [x] **Step 2: 注册 router 到 main.py**
 
 在 `apps/backend/main.py` 的 `create_app()` 中加一行：
 
@@ -571,7 +571,7 @@ from api.tasks import router as tasks_router
 app.include_router(tasks_router, prefix="/api")
 ```
 
-- [ ] **Step 3: 提交**
+- [x] **Step 3: 提交**
 
 ```bash
 git add apps/backend/api/tasks.py apps/backend/main.py
@@ -585,7 +585,7 @@ git commit -m "feat: 添加 /api/tasks 端点"
 **Files:**
 - Create: `apps/backend/tests/test_tasks.py`
 
-- [ ] **Step 1: 编写任务 API 测试**
+- [x] **Step 1: 编写任务 API 测试**
 
 ```python
 # tests/test_tasks.py
@@ -667,21 +667,21 @@ def test_empty_source_returns_400(tmp_path, monkeypatch):
     assert resp.status_code == 400
 ```
 
-- [ ] **Step 2: 运行测试**
+- [x] **Step 2: 运行测试**
 
 ```bash
 cd apps/backend && PYTHONPATH="" uv run python -m pytest tests/test_tasks.py -v
 ```
 Expected: 4 tests pass
 
-- [ ] **Step 3: 运行全部测试**
+- [x] **Step 3: 运行全部测试**
 
 ```bash
 cd apps/backend && PYTHONPATH="" uv run python -m pytest -v
 ```
 Expected: 8 tests pass（4 个 config 测试 + 4 个 tasks 测试）
 
-- [ ] **Step 4: 提交**
+- [x] **Step 4: 提交**
 
 ```bash
 git add apps/backend/tests/test_tasks.py
@@ -699,4 +699,3 @@ git commit -m "test: 添加任务 API 测试"
 - [x] 任务在后端子线程执行，API 请求不阻塞
 - [x] fake pipeline 模式下，所有 task 测试通过
 - [x] 测试总数 ≥ 8，全部通过
-- [ ] 测试总数 ≥ 8，全部通过

@@ -31,15 +31,15 @@ vendor/
 apps/
   backend/                  # 我们的 Python 后端
     main.py                # FastAPI 入口
-    app_config.py          # 扩展后的配置
+    settings.py            # 路径工具
+    b2t_adapter.py         # 上游适配层
     api/
       tasks.py             # 任务 API
-      library.py           # 转写库 API
       config.py            # 配置 API
     services/
-      runner.py            # 后端生命周期管理
+      transcription.py     # 转写服务
     tests/
-    pyproject.toml         # 依赖 vendor/bili2text-core
+    pyproject.toml
 ```
 
 ## 复用哪些模块
