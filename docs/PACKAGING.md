@@ -36,7 +36,7 @@ Bili2Text/
 
 - 在 Windows 环境下执行（不能在 WSL 中交叉编译）
 - Python 3.10–3.12
-- 安装 `[whisper, web, volcengine]` extras
+- 安装 `[whisper, volcengine]` extras
 
 ### PyInstaller spec
 
@@ -140,7 +140,7 @@ jobs:
       - name: Build Python Backend
         run: |
           cd apps/backend
-          uv sync --extra whisper --extra web --extra volcengine
+          uv sync --extra whisper --extra volcengine
           uv run pyinstaller build.spec
 
       - name: Setup Node

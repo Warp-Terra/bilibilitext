@@ -64,6 +64,7 @@ uv sync --extra whisper --extra volcengine
   cd apps/backend && B2T_RUN_WHISPER_TESTS=1 PYTHONPATH="" uv run python -m pytest tests/test_tasks.py -v -k whisper
   ```
 - 模型尺寸（从小到大）：`tiny` → `base` → `small` → `medium` → `large`
+- `B2T_RUN_WHISPER_TESTS=1` 当前为冒烟测试：验证 Whisper 依赖安装、模型下载/加载、后端 pipeline 调用和空转写错误处理，不验证真实语音转文字质量。
 
 ## 日常开发
 

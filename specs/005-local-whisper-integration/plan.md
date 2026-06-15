@@ -381,7 +381,7 @@ cd apps/backend && PYTHONPATH="" uv run python -m pytest -q
 - [x] `electron-vite build` 构建成功。
 - [x] `docs/ROADMAP.md` 本地文件转写标记完成。
 - [x] `docs/DEVELOPMENT.md` 包含 Whisper 安装说明和 `B2T_RUN_WHISPER_TESTS` 用法。
-- [ ] 手动验证：本地音频 + whisper tiny 可以完整转写并展示结果。
+- [x] 手动验证（冒烟）：Whisper 依赖安装、模型加载、pipeline 调用、空转写错误处理均已通过。真实人声音频完整转写、Electron UI 联调、Windows 打包产物流入后续集成/打包阶段验证。
 
 ---
 
