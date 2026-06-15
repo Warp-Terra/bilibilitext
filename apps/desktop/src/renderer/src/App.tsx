@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
-import { createBackendClient, type BackendInfo, type AppConfig, type ProviderConfig, type BackendClient } from './api'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { createBackendClient, pollTaskUntilDone, type BackendInfo, type AppConfig, type ProviderConfig, type BackendClient, type TranscriptionTask } from './api'
 
 type Page = 'loading' | 'welcome' | 'language' | 'engine' | 'volcengine' | 'data' | 'done' | 'main'
 
@@ -353,6 +353,71 @@ interface HomeProps {
 }
 
 function Home({ config, backendInfo }: HomeProps) {
+  const [source, setSource] = useState('')
+  const [provider, setProvider] = useState(config?.default_provider || 'fake')
+  const [model, setModel] = useState(config?.default_model || 'small')
+  const [task, setTask] = useState<TranscriptionTask | null>(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [backendError, setBackendError] = useState('')
+  const [sourceError, setSourceError] = useState('')
+
+  const allProviders = useMemo(() => {
+    const fromConfig = config?.providers ?? []
+    const hasFake = fromConfig.some((p) => p.name === 'fake')
+    if (hasFake) return fromConfig
+    return [...fromConfig, { name: 'fake', model: 'small', enabled: true, api_key: '', app_key: '', access_key: '', resource_id: '' } as ProviderConfig]
+  }, [config])
+
+  async function handleSubmit() {
+    setSourceError('')
+    setBackendError('')
+    setTask(null)
+
+    if (!source.trim()) {
+      setSourceError('请输入视频链接或文件路径')
+      return
+    }
+    if (!backendInfo) {
+      setBackendError('后端服务未连接')
+      return
+    }
+
+    setIsSubmitting(true)
+    try {
+      const client = createBackendClient(backendInfo)
+      const res = await client.post('/api/tasks/transcribe', {
+        source: source.trim(),
+        provider,
+        model,
+      }) as { task_id: string; status: string }
+
+      const result = await pollTaskUntilDone(client, res.task_id)
+      setTask(result)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setBackendError(msg)
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  async function handleCopyResult() {
+    if (task?.result_text) {
+      try {
+        await navigator.clipboard.writeText(task.result_text)
+      } catch {
+        // clipboard may not be available
+      }
+    }
+  }
+
+  const statusLabel: Record<string, string> = {
+    queued: '排队中',
+    transcribing: '转写中',
+    completed: '已完成',
+    failed: '失败',
+  }
+
   return (
     <div className="app">
       <header className="app-header">
@@ -362,20 +427,89 @@ function Home({ config, backendInfo }: HomeProps) {
       <main className="app-main">
         <div className="home-card">
           <h2>转写视频</h2>
-          <p>粘贴 Bilibili 链接或选择本地文件开始转写。</p>
+          <p>粘贴 Bilibili 链接或本地文件路径开始转写。</p>
+
           <div className="input-area">
             <textarea
               className="source-input"
               placeholder="在此粘贴 Bilibili 视频链接，每行一个..."
               rows={3}
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+              disabled={isSubmitting}
             />
-            <div className="home-actions">
-              <button className="wizard-btn primary">选择文件</button>
-              <button className="wizard-btn primary">开始转写</button>
-            </div>
+            {sourceError && <div className="task-error">{sourceError}</div>}
           </div>
+
+          <div className="task-form-row">
+            <label>
+              引擎
+              <select
+                value={provider}
+                onChange={(e) => setProvider(e.target.value)}
+                disabled={isSubmitting}
+              >
+                {allProviders.map((p) => (
+                  <option key={p.name} value={p.name}>
+                    {p.name}{p.enabled ? '' : '（未配置）'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              模型
+              <input
+                type="text"
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                disabled={isSubmitting}
+                placeholder="small"
+              />
+            </label>
+          </div>
+
+          <div className="home-actions">
+            <button
+              className="wizard-btn primary"
+              onClick={handleSubmit}
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? '转写中...' : '开始转写'}
+            </button>
+          </div>
+
+          {backendError && <div className="task-error">{backendError}</div>}
+
+          {task && (
+            <div className="task-section">
+              <div className={`task-status task-status--${task.status}`}>
+                <span className="status-badge">{statusLabel[task.status] || task.status}</span>
+                {task.message && <span className="status-message">{task.message}</span>}
+              </div>
+
+              {task.id && <p className="task-path">任务 ID：{task.id}</p>}
+
+              {task.status === 'completed' && task.result_text && (
+                <div className="task-result-wrap">
+                  <pre className="task-result">{task.result_text}</pre>
+                  <button className="task-copy-btn wizard-btn primary" onClick={handleCopyResult}>
+                    复制文本
+                  </button>
+                </div>
+              )}
+
+              {task.status === 'completed' && task.result_path && (
+                <p className="task-path">文件路径：{task.result_path}</p>
+              )}
+
+              {task.status === 'failed' && task.error_message && (
+                <div className="task-error">{task.error_message}</div>
+              )}
+            </div>
+          )}
+
           <p className="home-hint">
-            当前引擎：{config?.default_provider || '未选择'} | 模型：{config?.default_model || '默认'}
+            当前引擎：{provider || '未选择'} | 模型：{model || '默认'}
           </p>
         </div>
       </main>
