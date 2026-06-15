@@ -1,7 +1,7 @@
 # 004-progress-and-result-ui — 任务进度与结果体验增强
 
 > **状态**：计划阶段
-> **目标**：接入上游 `ProgressReporter` 实现实时进度推送，改造前端从"只等最终结果"变成"每次轮询都更新 UI"，补全进度条、阶段 timeline、结果预览增强。
+> **目标**：接入上游 `ProgressReporter` 实现实时进度推送，改造前端从"只等最终结果"变成"每次轮询都更新 UI"，补全进度条、阶段文案、结果预览增强。
 > **前提**：003-desktop-task-integration 已完成（前端 API client + Home 交互闭环可用，11 前端测试 + 8 后端测试通过）。
 
 ## 任务目标
@@ -9,7 +9,7 @@
 1. 后端 `TranscriptionService` 接入上游 B2TPipeline 的 `ProgressReporter`，将阶段、进度写入任务对象。
 2. 扩展 `GET /api/tasks/{task_id}` 返回 `stage`、`indeterminate` 和更准确的 `progress`。
 3. 前端轮询逻辑改为每次轮询都更新 UI，而非只等最终状态。
-4. Home 增加进度条、阶段文案映射、阶段 timeline。
+4. Home 增加进度条、阶段中文文案映射。
 5. 结果预览增强：复制反馈、失败原因展示、文件路径可读性。
 6. 同步长期文档（ARCHITECTURE、DEVELOPMENT、ROADMAP）。
 
@@ -55,10 +55,52 @@
 
 **004 改造方向**：
 - `TranscriptionTask` 新增 `stage` 字段（如 `preparing`、`transcribing` 等）。
-- `TranscriptionTask.status` 简化为 `queued` / `running` / `completed` / `failed`，对齐上游 `TaskStatus`。
 - `TranscriptionTask` 新增 `indeterminate` 字段。
 - `TranscriptionTask.progress` 由 `ProgressReporter.percent` 驱动（0.0~1.0），而非当前手动设置的 0.0/1.0。
 - `TranscriptionTask.message` 由 `ProgressReporter.message` 驱动。
+- **`TaskStatus` enum 改造**：新增 `RUNNING = "running"`；现有的 `DOWNLOADING`、`EXTRACTING`、`TRANSCRIBING` 三个值不再作为 `status` 使用（可保留在 enum 中避免破坏现有 import，但 `_run_transcription` 和 `_on_progress` 内部不再赋值这三个值）。`status` 使用对齐上游 `TaskStatus` Literal：`queued` / `running` / `completed` / `failed`。
+
+### 转写结束逻辑（completed / failed）
+
+上游 `B2TPipeline.transcribe()` 仅调用 `progress.running(...)` 报告各阶段进度，**不会自动调用 `progress.completed()` 或 `progress.failed()`**。`_run_transcription` 必须自己处理结束逻辑：
+
+```python
+def _run_transcription(self, task_id: str) -> None:
+    task = self.get_task(task_id)
+    if task is None:
+        return
+    reporter = ProgressReporter(task_id, callback=self._on_progress)
+    try:
+        task.status = TaskStatus.QUEUED
+        result = pipeline.transcribe(task.source, progress=reporter)
+        reporter.completed("completed")
+        task.result_text = result.text
+        task.result_path = str(result.transcript_path)
+    except Exception as exc:
+        reporter.failed(str(exc))
+        task.error_message = str(exc)
+```
+
+`_on_progress` 回调**只负责更新进度字段**（`stage`、`progress`、`message`、`indeterminate`），不更新 `result_text` / `result_path` / `error_message`。
+
+### 线程安全
+
+`_on_progress` 回调在后台线程池中执行，与 API 的 `get_task()` / `list_tasks()` 可能并发读写 `TranscriptionTask`。要求 `_on_progress` 通过 `self._lock` 保护对 task 的更新：
+
+```python
+def _on_progress(self, snapshot):
+    with self._lock:
+        task = self._tasks.get(snapshot.task_id)
+        if task is None:
+            return
+        task.status = snapshot.status
+        task.stage = snapshot.stage
+        task.message = snapshot.message
+        task.progress = snapshot.percent
+        task.indeterminate = snapshot.indeterminate
+```
+
+同样，`_run_transcription` 设置 `result_text` / `result_path` / `error_message` 时也在 `_lock` 内执行。
 
 ### 前端阶段文案映射
 
@@ -82,10 +124,11 @@ failed → 失败
 
 1. 新增 `pollTaskWithUpdates(client, taskId, onUpdate, options?)`：
    - 每次轮询拿到 task 后调用 `onUpdate(task)`，让 UI 实时更新。
-   - `completed` / `failed` 时停止轮询。
-   - 超时或网络错误时通过 `onUpdate` 传递错误信息。
+   - `completed` / `failed` 时停止轮询并返回最终 task。
+   - `onUpdate` **只接收正常的 `TranscriptionTask` 对象**，不通过 `onUpdate` 传递错误。
+   - 超时、网络错误、HTTP 错误统一**抛出异常**，由调用方 catch 后展示错误信息。
 
-2. `pollTaskUntilDone` 保留但标记 `@deprecated`，内部用新函数实现。
+2. `pollTaskUntilDone` 保留但标记 `@deprecated`，内部调用 `pollTaskWithUpdates`。
 
 ### 进度条实现
 
@@ -139,28 +182,37 @@ failed → 失败
 
 **需要做的**：
 
+- **扩展 `TaskStatus` enum**（`apps/backend/services/transcription.py`）：
+  - 新增 `RUNNING = "running"`。
+  - 现有的 `DOWNLOADING`、`EXTRACTING`、`TRANSCRIBING` 三个值保留在 enum 中（避免破坏现有 import），但 `_run_transcription` 和 `_on_progress` 内部不再赋值这三个值。
+
 - **扩展 `TranscriptionTask` 数据类**（`apps/backend/services/transcription.py`）：
-  - `status` 默认值改为 `TaskStatus.QUEUED`（保留）。
   - 新增 `stage: str = ""`。
   - 新增 `indeterminate: bool = False`。
-  - `status` 的枚举类型保持不变，但实际使用简化为 4 个值。
 
 - **`_run_transcription` 改造**：
   - 创建 `ProgressReporter(task_id, callback=self._on_progress)`。
   - 将 reporter 传给 `pipeline.transcribe(source, progress=reporter)`。
-  - `_on_progress(snapshot)` 回调中：将 `snapshot.status`、`snapshot.stage`、`snapshot.message`、`snapshot.percent`、`snapshot.indeterminate` 映射到 `TranscriptionTask` 对应字段。
+  - 成功后调用 `reporter.completed("completed")`，然后设置 `task.result_text` 和 `task.result_path`（在 `_lock` 内）。
+  - 异常时调用 `reporter.failed(str(exc))`，然后设置 `task.error_message`（在 `_lock` 内）。
+
+- **`_on_progress` 回调**：
+  - **只更新进度字段**：`status`、`stage`、`progress`、`message`、`indeterminate`。
+  - **不更新** `result_text`、`result_path`、`error_message`（这些由 `_run_transcription` 在最终成功/失败时设置）。
+  - 所有更新在 `self._lock` 内执行（线程安全）。
 
 - **状态映射逻辑**：
   ```python
   def _on_progress(self, snapshot):
-      task = self.get_task(snapshot.task_id)
-      if task is None:
-          return
-      task.status = snapshot.status  # "queued" / "running" / "completed" / "failed"
-      task.stage = snapshot.stage    # 当前阶段
-      task.message = snapshot.message
-      task.progress = snapshot.percent
-      task.indeterminate = snapshot.indeterminate
+      with self._lock:
+          task = self._tasks.get(snapshot.task_id)
+          if task is None:
+              return
+          task.status = snapshot.status  # "queued" / "running" / "completed" / "failed"
+          task.stage = snapshot.stage    # 当前阶段
+          task.message = snapshot.message
+          task.progress = snapshot.percent
+          task.indeterminate = snapshot.indeterminate
   ```
 
 - **适配 fake provider**：
@@ -268,7 +320,7 @@ failed → 失败
 
 ### Task 5: Home 增加进度条和阶段文案
 
-**目标**：Home 展示实时进度条、当前阶段 label、阶段 timeline。
+**目标**：Home 展示实时进度条和当前阶段中文文案。
 
 **需要做的**：
 
@@ -303,13 +355,13 @@ const stageLabel: Record<string, string> = {
 
 **状态区域增强**：
 
+- 在 Home 的 `statusLabel` 中新增 `running: '运行中'`。
 - 保留 `.task-status` badge 显示整体 status（`queued`/`running`/`completed`/`failed`）。
 - 在 badge 下方新增 `.task-stage` 显示当前 `stageLabel[task.stage]`。
 - 保持 `.status-badge` 粉色动画用于 `running` 状态。
 
-**阶段 Timeline**（可选，如果进度模型有多个阶段时展示）：
-
-- 不做完整 timeline（004 阶段只有 fake provider，阶段切换太快，timeline 效果不明显）。
+**不做**：
+- 不做多阶段 timeline（004 阶段只有 fake provider，阶段切换太快，timeline 效果不明显）。
 - Timeline 留给后续有下载/提取/转写真实耗时阶段时再做。
 
 **涉及文件**：
@@ -386,6 +438,14 @@ cd apps/desktop && npx electron-vite build
 cd apps/backend && PYTHONPATH="" uv run python -m pytest -q
 ```
 
+**手动验证（WSL）**：
+- 创建一个临时 WAV 文件：`printf '\x00\x00' > /tmp/test_audio.wav`
+- 启动后端 + 前端 dev 模式。
+- 在 Home 输入 `/tmp/test_audio.wav`，选择 provider `fake`，点击"开始转写"。
+- 验证：进度条出现 → 阶段文案变化（排队中 → 识别语音 → 已完成） → 结果展示。
+
+> **注意**：fake provider 仍走 `parse_source()`，source 必须是一个存在的文件（`.wav` / `.mp3` 等音频后缀），不能是任意文本。输入纯文本会被 `parse_source` 拒绝返回 400。
+
 **预期**：
 - 前端测试：≥13 个（原有 11 + 新增 ≥2）
 - 后端测试：≥10 个（原有 8 + 新增 ≥2）
@@ -408,7 +468,7 @@ cd apps/backend && PYTHONPATH="" uv run python -m pytest -q
 **需要更新的文档**：
 - `docs/ROADMAP.md`：
   - 勾选"任务进度页（下载、音频提取、转写、保存进度）"为完成。
-  - 勾选"结果预览页"为完成或部分完成（结果展示已在 Home 中实现，独立"结果预览页"可后续扩展）。
+  - 不直接勾选"结果预览页"，而是标注为"Home 内结果预览完成（独立结果预览页待后续）"。
 - `specs/004-progress-and-result-ui/plan.md`：
   - 状态改为"已完成"。
   - 验收标准全部勾选。
@@ -424,15 +484,17 @@ cd apps/backend && PYTHONPATH="" uv run python -m pytest -q
 
 ## 验收标准
 
+- [ ] 后端 `TaskStatus` enum 包含 `RUNNING`，`_on_progress` / `_run_transcription` 不再使用 `DOWNLOADING`/`EXTRACTING`/`TRANSCRIBING` 作为 status。
 - [ ] 后端 `TranscriptionTask` 包含 `stage`、`indeterminate` 字段。
-- [ ] 后端 `_run_transcription` 通过 `ProgressReporter` 回调驱动任务状态更新。
+- [ ] 后端 `_run_transcription` 成功时调用 `reporter.completed()` 并设置 `result_text`/`result_path`，失败时调用 `reporter.failed()` 并设置 `error_message`。
+- [ ] `_on_progress` 所有更新在 `_lock` 内执行（线程安全）。
 - [ ] `GET /api/tasks/{task_id}` 响应包含 `stage` 和 `indeterminate`。
 - [ ] 前端 `TranscriptionTask` 类型对齐后端新模型。
-- [ ] 前端 `pollTaskWithUpdates` 每次轮询都调用 `onUpdate`。
+- [ ] 前端 `pollTaskWithUpdates` 每次轮询都调用 `onUpdate`（传递正常 task），网络/HTTP/超时抛异常。
 - [ ] Home 使用 `pollTaskWithUpdates`，任务运行时进度实时更新。
 - [ ] Home 显示进度条（`progress` 驱动宽度 + indeterminate 动画）。
 - [ ] Home 显示当前阶段中文文案（`stageLabel`）。
-- [ ] Home 显示运行状态 badge（queued / running / completed / failed）。
+- [ ] Home 显示运行状态 badge（queued / running / completed / failed），新增 `running` 状态样式和中文标签。
 - [ ] 复制按钮点击后有"已复制"反馈。
 - [ ] 任务失败时正确展示 `error_message`。
 - [ ] 结果文本为空时显示提示。
@@ -442,7 +504,7 @@ cd apps/backend && PYTHONPATH="" uv run python -m pytest -q
 - [ ] 前端 `electron-vite build` 构建成功。
 - [ ] `docs/ARCHITECTURE.md` 反映当前实际架构。
 - [ ] `docs/DEVELOPMENT.md` 包含前端测试命令。
-- [ ] `docs/ROADMAP.md` 进度页和结果预览页标记完成。
+- [ ] `docs/ROADMAP.md` 进度页标记完成，结果预览页标注"Home 内完成（独立页待后续）"。
 
 ---
 
