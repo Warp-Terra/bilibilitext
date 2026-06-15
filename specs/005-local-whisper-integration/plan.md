@@ -57,9 +57,12 @@
 
 **影响范围**：
 - 后端 `api/config.py` 中 `ProviderConfig.model` 默认值
+- 后端 `AppConfigModel.default_model` 默认值
+- 后端 `_load_config()` 中 `defaults["default_model"]`
+- 后端 `update_config()` 中新建 `ProviderConfig` 的 model 默认值
+- 后端 `get_provider_config()` 中未知 provider 的默认 model
 - 前端 `Home` 组件中 `model` state 初始值
 - 首次启动向导中 `ProviderConfig` 的 `model` 字段
-- 后端 `b2t_adapter.py` 中 `LocalWhisperTranscriber(model=...)` 参数
 
 ### CPU-only 环境支持
 
@@ -71,15 +74,16 @@
 005 只需保证：
 - 开发/测试环境不安装 CUDA 依赖（当前 WSL 已满足）
 - 首次导入 `whisper` 时 `torch` 会自动跟随安装
-- 模型文件首次下载到 `~/cache/whisper/`（由 `openai-whisper` 库管理，无需我们处理）
+  - 模型文件首次下载到 `~/.cache/whisper/`（由 `openai-whisper` 库管理，无需我们处理）
 
 ### ffmpeg 依赖——音频提取必需
 
-本地视频文件转写需要 ffmpeg 提取音频（`B2TPipeline._extract_audio`）。005 需要：
+本地视频文件转写需要 ffmpeg 提取音频（`B2TPipeline._extract_audio` 内部使用 `shutil.which("ffmpeg")` 查找）。005 需要：
 
-1. 后端新增 `GET /api/health/dependencies` 端点，返回 ffmpeg 是否可用、路径。
-2. 前端在 Home 提交前检查依赖状态，如果 ffmpeg 不可用，给用户友好提示。
-3. 开发阶段 WSL 中通过 `shutil.which("ffmpeg")` 检测。
+1. 扩展现有 `GET /health` 端点，返回 `ffmpeg_available: bool`。
+2. 前端在 Home 页面初始化时调用 `/health` 获取依赖状态。
+3. **开发阶段**：ffmpeg 从系统 PATH 查找（WSL 中 `apt install ffmpeg` 后即 OK）。打包阶段才需要把 ffmpeg 放入 `bin/` 并注入 PATH。
+4. 如果用户提交了一个视频文件（`.mp4` 等）但 ffmpeg 不可用，前端应展示友好提示并阻止提交。
 
 ### 友好错误体系
 
@@ -87,9 +91,9 @@
 
 | 层次 | 检测方式 | 用户提示 |
 |---|---|---|
-| 依赖缺失 | `import whisper` 失败 | "Whisper 未安装，请运行 `uv sync --extra whisper`" |
+| 依赖缺失 | `importlib.util.find_spec("whisper")` 为 None | "Whisper 未安装，请运行 `uv sync --extra whisper`" |
 | 模型未就绪 | 模型文件不存在 | 由 `openai-whisper` 自动下载（首次运行较慢），前端显示 `transcribing` 进度 |
-| 凭证缺失 | 火山 access_key 等为空 | "请先在设置中配置火山引擎 API 凭证" |
+| 凭证缺失 | 火山 access_key 等为空 | "火山引擎凭证未配置，请先完成设置（后续版本支持）" |
 | ffmpeg 缺失 | `shutil.which("ffmpeg")` 为 None | "未检测到 ffmpeg，无法提取音频" |
 
 后端错误消息用中文，前端直接展示（已在 003 中实现）。
@@ -101,8 +105,8 @@
 **005 改造**：将 `FakeTranscriber` 和 `FakeDownloader` 移到 `apps/backend/services/fake_provider.py`（新建文件），避免生产代码 import `tests`。
 
 - 原 `tests/fakes.py` 删除，改为从 `services.fake_provider` 导入。
-- `test_tasks.py` 中的 `from tests.fakes import ...` 改为 `from services.fake_provider import ...`。
-- `b2t_adapter.py` 中的 `from tests.fakes import ...` 改为 `from services.fake_provider import ...`。
+- 只有 `b2t_adapter.py` 当前 import `tests.fakes`，修改即可；`test_tasks.py` 不直接 import `tests.fakes`（它通过 adapter 间接使用 fake pipeline）。
+- 如果测试文件中有其他对 `tests.fakes` 的直接引用，同步更新 import 路径。
 
 ### 前端 model 选择改为下拉
 
@@ -132,9 +136,8 @@
 
 - 新建 `apps/backend/services/fake_provider.py`，从 `tests/fakes.py` 复制代码。
 - 修改 `apps/backend/b2t_adapter.py`：把 `from tests.fakes import ...` 改为 `from services.fake_provider import ...`。
-- 修改 `apps/backend/tests/test_tasks.py`：把 `from tests.fakes import ...` 相关 import 改为从 `services.fake_provider`。
 - 删除 `apps/backend/tests/fakes.py`（内容已迁移）。
-- 验证：后端 11 个测试仍然全部通过。
+- 验证：后端 11 个测试仍然全部通过（fake provider 从新路径工作正常）。
 
 **涉及文件**：
 
@@ -142,33 +145,32 @@
 |---|---|
 | `apps/backend/services/fake_provider.py` | 新建 |
 | `apps/backend/b2t_adapter.py` | 修改 import |
-| `apps/backend/tests/test_tasks.py` | 修改 import |
 | `apps/backend/tests/fakes.py` | 删除 |
 
 ---
 
 ### Task 1: Whisper 依赖检查和 readiness API
 
-**目标**：后端新增依赖检测 API，前端可以查询 ffmpeg/Whisper 是否可用。
+**目标**：后端新增依赖检测能力，扩展现有 `/health` 端点，前端可以查询 ffmpeg/Whisper 是否可用。
 
 **需要做的**：
 
-- 新建 `apps/backend/api/health.py`（如果不存在）或扩展 `main.py` 的现有 health 路由：
-  - `GET /api/health` 扩展返回 `ffmpeg_available: bool`、`whisper_available: bool`。
-  - 不在此端点做昂贵的模型加载，只 import 检查。
+- 扩展 `apps/backend/main.py` 中现有的 `/health` 端点（当前只返回 `status` 和 `version`）：
+  - `GET /health` 新增返回 `ffmpeg_available: bool`、`whisper_available: bool`。
+  - 不在此端点做昂贵的模型加载，只用轻量检测。
 
 - `apps/backend/b2t_adapter.py` 中新增 `check_whisper_available()` 函数：
-  - `import whisper` 成功 → `True`，失败 → `False`。
+  - 用 `importlib.util.find_spec("whisper") is not None` 判断，**不执行 `import whisper`**（避免触发 torch 等重依赖加载）。
 
-- `apps/backend/b2t_adapter.py` 中 `check_ffmpeg()` 已存在，无需改动。
+- `apps/backend/b2t_adapter.py` 中 `check_ffmpeg()` 已存在，`/health` 端点直接调用。
 
-- 后端测试新增：验证 `/api/health` 返回 `ffmpeg_available` 和 `whisper_available` 字段。
+- 后端测试新增：验证 `/health` 返回 `ffmpeg_available` 和 `whisper_available` 字段（布尔类型）。
 
 **涉及文件**：
 
 | 文件 | 操作 |
 |---|---|
-| `apps/backend/api/health.py` 或 `main.py` | 修改，扩展 health 响应 |
+| `apps/backend/main.py` | 修改 `/health` 端点 |
 | `apps/backend/b2t_adapter.py` | 新增 `check_whisper_available()` |
 | `apps/backend/tests/test_health.py` | 新增测试断言 |
 
@@ -180,8 +182,15 @@
 
 **需要做的**：
 
-- `apps/backend/api/config.py` 中 `ProviderConfig.model` 默认值从 `"small"` 改为 `"tiny"`。
-- `apps/desktop/src/renderer/src/App.tsx` Home 组件中 `model` state 初始值从 `"small"` 改为 `"tiny"`。
+- `apps/backend/api/config.py`：
+  - `ProviderConfig.model` 默认值从 `"small"` 改为 `"tiny"`。
+  - `AppConfigModel.default_model` 默认值从 `"small"` 改为 `"tiny"`。
+  - `_load_config()` 中 `defaults["default_model"]` 从 `"small"` 改为 `"tiny"`。
+  - `update_config()` 中新建 `ProviderConfig` 时 `model=p.get("model", "tiny")`（原默认 `"small"`）。
+  - `get_provider_config()` 中未知 provider 的默认 model 从 `"small"` 改为 `"tiny"`。
+- `apps/desktop/src/renderer/src/App.tsx`：
+  - Home 组件中 `model` state 初始值从 `"small"` 改为 `"tiny"`。
+  - 首次启动向导中 `ProviderConfig` 的 `model` 字段从 `"small"` 改为 `"tiny"`。
 - `apps/desktop/src/renderer/src/api.ts` 中新增 `PROVIDER_MODELS` 常量：
   ```typescript
   export const PROVIDER_MODELS: Record<string, string[]> = {
@@ -210,15 +219,25 @@
 **需要做的**：
 
 - `apps/desktop/src/renderer/src/App.tsx` Home 组件：
-  - 初始化时调用 `GET /api/health` 获取 `ffmpeg_available`、`whisper_available`。
+  - 初始化时调用 `GET /health` 获取 `ffmpeg_available`、`whisper_available`。
   - 在 provider 下拉框下方显示 readiness 提示：
-    - 选择 `whisper` 但 `whisper_available` 为 `false` → "Whisper 未安装，请运行 `uv sync --extra whisper`"
-    - 选择 `volcengine` 但提供者配置无凭证 → "请先在设置中配置火山引擎 API 凭证"
-    - 源文件为视频格式（`.mp4` 等）且 `ffmpeg_available` 为 `false` → "未检测到 ffmpeg，无法提取音频"
-  - 提示用 `.task-error` 样式展示（黄色/橙色变体，非红色）。
+    - 选择 `whisper` 但 `whisper_available` 为 `false` → "Whisper 未安装，请运行 `uv sync --extra whisper`"，提交按钮仍然可用（不阻止，用户可能有自己的排查方式）。
+    - 选择 `volcengine` 但提供者配置无凭证 → "火山引擎暂未支持，请选择其他引擎"。
+    - 源文件后缀为视频格式（`.mp4`/`.mkv` 等）且 `ffmpeg_available` 为 `false` → "未检测到 ffmpeg，无法提取音频"。
+  - 当选择 `volcengine` 时，提交按钮 disabled 并提示"火山引擎将在后续版本支持"。
 
 - `apps/desktop/src/renderer/src/api.ts`：
-  - `BackendClient` 新增 `getHealth(): Promise<HealthResponse>` 方法。
+  - 新增 `HealthResponse` 类型：
+    ```typescript
+    export interface HealthResponse {
+      status: string
+      version: string
+      ffmpeg_available: boolean
+      whisper_available: boolean
+    }
+    ```
+  - `BackendClient` 接口新增 `getHealth(): Promise<HealthResponse>` 方法签名。
+  - `createBackendClient` 返回对象中新增 `getHealth: () => request('GET', '/health')`。
   - 新增 `HealthResponse` 类型：
     ```typescript
     export interface HealthResponse {
@@ -244,19 +263,25 @@
 
 **需要做的**：
 
-- `apps/backend/tests/test_tasks.py` 新增测试：
-  - 用 ffmpeg 生成 1 秒 16kHz 16-bit mono PCM WAV（静音或简单音调）。
-  - 提交 source 为生成 WAV 路径，provider `whisper`，model `tiny`。
-  - 轮询到 `completed`，验证 `result_text` 不为空（静音 WAV 转写结果可能为空，这符合 Whisper 预期）。
-  - 验证 stage 流转包含 `transcribing`。
+- `apps/backend/tests/test_tasks.py` 新增测试（通过环境变量 `B2T_RUN_WHISPER_TESTS=1` 控制是否执行，默认跳过）：
 
-- 测试前置条件：
-  - 确保测试环境中 `openai-whisper` 已通过 `uv sync --extra whisper` 安装。
-  - 首次运行测试时 `whisper.load_model("tiny")` 会自动下载模型文件（~72MB），需在测试注释中说明。
+  ```python
+  import os
+  import importlib.util
 
-- 如果测试环境无法安装 Whisper（如 Python 版本不兼容），测试标记为 `@pytest.mark.skip` 并用 `importlib.util.find_spec("whisper")` 条件跳过。
+  import pytest
 
-- 后端测试预期总数：≥13（11 原有 + 新增 whisper 测试）。
+  whisper_installed = importlib.util.find_spec("whisper") is not None
+  run_whisper = os.getenv("B2T_RUN_WHISPER_TESTS") == "1" and whisper_installed
+  need_whisper = pytest.mark.skipif(not run_whisper, reason="B2T_RUN_WHISPER_TESTS not set or whisper not installed")
+  ```
+
+  - `test_whisper_transcribe_audio`：用 ffmpeg 生成 1 秒 16kHz 16-bit mono PCM WAV（440Hz 正弦波），提交 source/provider `whisper`/model `tiny`，轮询到 `completed`，验证 `result_path` 存在、`stage` 包含 `"transcribing"`。**不强制断言 `result_text` 非空**：正弦波/静音 WAV 可能无文本或产生幻觉，这符合 Whisper 行为。
+  - `test_whisper_model_download_handled`：验证首次 `whisper.load_model("tiny")` 能成功返回（模型自动下载是预期行为），如果下载超时或显存不足则 skip。
+
+- **排除场景**：Whisper 测试不放入 CI 默认执行路径（通过 `B2T_RUN_WHISPER_TESTS` 控制），避免拉长普通 `pytest` 时间。开发者可以手动设置环境变量运行。
+
+- 后端测试预期总数：≥13（11 原有 fake 测试 + 2 新增 whisper 测试，默认跳过时不计数）。
 
 **涉及文件**：
 
@@ -274,9 +299,9 @@
 
 - `apps/desktop/src/renderer/src/api.test.ts` 新增测试：
   - `PROVIDER_MODELS` 的 `whisper` 列表包含 `["tiny", "base", "small", "medium", "large"]`。
-  - `HealthResponse` 类型验证。
+  - `createBackendClient` 创建的 client 调用 `/health` 时路径正确，返回的 JSON 包含 `ffmpeg_available` 和 `whisper_available` 字段。
 
-- 前端测试预期总数：≥16（15 原有 + 新增）。
+- 前端测试预期总数：≥17（15 原有 + ≥2 新增）。
 
 **涉及文件**：
 
@@ -307,8 +332,8 @@ cd apps/backend && PYTHONPATH="" uv run python -m pytest -q
 ```
 
 **预期**：
-- 前端测试：≥16 个
-- 后端测试：≥13 个（不含 whisper 时为 11；含 whisper 时为 13+）
+- 前端测试：≥17 个（15 原有 + ≥2 新增 PROVIDER_MODELS / getHealth 测试）
+- 后端测试：≥11 个（11 原有 fake 测试不退化；whisper 测试默认跳过，手动 `B2T_RUN_WHISPER_TESTS=1` 时额外 +2）
 - `tsc --noEmit` 零错误
 - `electron-vite build` 成功
 
@@ -350,19 +375,20 @@ cd apps/backend && PYTHONPATH="" uv run python -m pytest -q
 
 ## 验收标准
 
-- [ ] `FakeTranscriber` / `FakeDownloader` 从 `tests/fakes.py` 迁移到 `services/fake_provider.py`。
-- [ ] `b2t_adapter.py` 和测试代码不再 import `tests.fakes`。
-- [ ] `GET /api/health` 返回 `ffmpeg_available` 和 `whisper_available`。
-- [ ] 全链路默认模型为 `tiny`（后端 config、前端 Home、向导）。
-- [ ] 前端 model 选择改为下拉框，选项按 `PROVIDER_MODELS[provider]` 生成。
-- [ ] 前端在 provider 不可用时展示 readiness 提示。
-- [ ] 后端 whisper 测试通过（Whisper 已安装时），或安全跳过（未安装时）。
+- [ ] `FakeTranscriber` / `FakeDownloader` 从 `tests/fakes.py` 迁移到 `services/fake_provider.py`，`b2t_adapter.py` 从新路径 import。
+- [ ] `tests/fakes.py` 已删除，测试代码中无 `from tests.fakes import`。
+- [ ] `GET /health` 返回 `ffmpeg_available` 和 `whisper_available`（布尔类型），`check_whisper_available()` 用 `importlib.util.find_spec`。
+- [ ] 全链路默认模型为 `tiny`：`ProviderConfig.model`、`AppConfigModel.default_model`、`_load_config()` defaults、`update_config()`、`get_provider_config()`、前端 Home、向导。
+- [ ] 前端 model 选择改为 `<select>` 下拉框，选项按 `PROVIDER_MODELS[provider]` 生成。
+- [ ] 前端在 provider 不可用时展示 readiness 提示；选择 `volcengine` 时提交按钮 disabled。
+- [ ] 后端 whisper 测试在 `B2T_RUN_WHISPER_TESTS=1` 时通过（含 result_path/stage 断言，不强制 result_text 非空）；默认跳过。
 - [ ] 后端 fake provider 测试全部通过（11 个原有测试不退化）。
+- [ ] 前端 `BackendClient.getHealth()` 调用 `/health` 路径正确，测试覆盖返回字段。
 - [ ] 前端测试 ≥16 个全部通过。
 - [ ] `tsc --noEmit` 通过。
 - [ ] `electron-vite build` 构建成功。
 - [ ] `docs/ROADMAP.md` 本地文件转写标记完成。
-- [ ] `docs/DEVELOPMENT.md` 包含 Whisper 安装和验证说明。
+- [ ] `docs/DEVELOPMENT.md` 包含 Whisper 安装说明和 `B2T_RUN_WHISPER_TESTS` 用法。
 - [ ] 手动验证：本地音频 + whisper tiny 可以完整转写并展示结果。
 
 ---
