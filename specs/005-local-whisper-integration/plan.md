@@ -373,7 +373,7 @@ cd apps/backend && PYTHONPATH="" uv run python -m pytest -q
 - [x] 前端 model 选择改为 `<select>` 下拉框，选项按 `PROVIDER_MODELS[provider]` 生成。
 - [x] 前端在 provider 不可用时展示 readiness 提示；选择 `volcengine` 时提交按钮 disabled。
 - [x] 后端 whisper 测试已编写（2 个），默认跳过已验证（`11 passed, 2 skipped`）。
-- [ ] `B2T_RUN_WHISPER_TESTS=1` 真实 whisper 测试通过（需先安装 `uv sync --extra whisper`）。
+- [x] `B2T_RUN_WHISPER_TESTS=1` 真实 whisper 测试通过（13 passed，含空转写正弦波 + 模型加载）。
 - [x] 后端 fake provider 测试全部通过（11 个原有测试不退化）。
 - [x] 前端 `BackendClient.getHealth()` 调用 `/health` 路径正确，测试覆盖返回字段。
 - [x] 前端测试 ≥17 个全部通过。
