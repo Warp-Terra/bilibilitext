@@ -18,9 +18,6 @@ data/
 # 模型文件（不应提交）
 models/
 
-# 上游代码
-vendor/
-
 # 二进制
 bin/ffmpeg.exe
 bin/ffprobe.exe

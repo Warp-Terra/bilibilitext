@@ -1,0 +1,3 @@
+[submodule "vendor/bili2text-core"]
+	path = vendor/bili2text-core
+	url = https://github.com/lanbinleo/bili2text.git
