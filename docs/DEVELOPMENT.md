@@ -41,6 +41,16 @@ uv sync --extra whisper --extra web --extra volcengine
 # 上游源码已直接存放在 vendor/bili2text-core/，无需额外操作
 ```
 
+## Whisper 开发说明
+
+- 安装 Whisper 依赖：`cd apps/backend && uv sync --extra whisper`
+- 开发验证使用 `tiny` 模型，CPU 机器也适用（首次运行会自动下载模型到 `~/.cache/whisper/`）
+- Whisper 测试默认跳过（避免拖慢 CI/日常 pytest），手动运行：
+  ```bash
+  cd apps/backend && B2T_RUN_WHISPER_TESTS=1 PYTHONPATH="" uv run python -m pytest tests/test_tasks.py -v -k whisper
+  ```
+- 模型尺寸（从小到大）：`tiny` → `base` → `small` → `medium` → `large`
+
 ## 日常开发
 
 ### 前端开发（Electron + React）

@@ -13,7 +13,7 @@ router = APIRouter()
 @dataclass
 class ProviderConfig:
     name: str = ""
-    model: str = "small"
+    model: str = "tiny"
     api_key: str = ""
     app_key: str = ""
     access_key: str = ""
@@ -25,7 +25,7 @@ class ProviderConfig:
 class AppConfigModel:
     language: str = "zh-CN"
     default_provider: str = ""
-    default_model: str = "small"
+    default_model: str = "tiny"
     data_dir: str = ""
     is_configured: bool = False
     providers: list[ProviderConfig] = field(default_factory=list)
@@ -46,7 +46,7 @@ class AppConfigModel:
         for p in providers_raw:
             providers.append(ProviderConfig(
                 name=p.get("name") or p.get("provider_name", ""),
-                model=p.get("model", "small"),
+                model=p.get("model", "tiny"),
                 api_key=p.get("api_key", ""),
                 app_key=p.get("app_key", ""),
                 access_key=p.get("access_key", ""),
@@ -67,7 +67,7 @@ def _load_config() -> AppConfigModel:
     defaults = {
         "language": "zh-CN",
         "default_provider": "",
-        "default_model": "small",
+        "default_model": "tiny",
         "data_dir": str(get_data_dir()),
         "is_configured": False,
         "providers": [],
@@ -115,7 +115,7 @@ async def update_config(payload: dict) -> dict:
         for p in providers_raw:
             existing.providers.append(ProviderConfig(
                 name=p.get("name", ""),
-                model=p.get("model", "small"),
+                model=p.get("model", "tiny"),
                 api_key=p.get("api_key", ""),
                 app_key=p.get("app_key", ""),
                 access_key=p.get("access_key", ""),
@@ -132,5 +132,5 @@ async def get_provider_config(name: str) -> dict:
     config = _load_config()
     provider = config.get_provider(name)
     if provider is None:
-        return {"name": name, "enabled": False, "model": "small"}
+        return {"name": name, "enabled": False, "model": "tiny"}
     return asdict(provider)

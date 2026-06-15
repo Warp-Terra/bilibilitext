@@ -17,6 +17,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 from api.config import router as config_router
 from api.tasks import router as tasks_router
+from b2t_adapter import check_ffmpeg, check_whisper_available
 
 
 def create_app() -> FastAPI:
@@ -48,7 +49,12 @@ def create_app() -> FastAPI:
 
     @app.get("/health")
     async def health() -> dict:
-        return {"status": "ok", "version": "0.1.0"}
+        return {
+            "status": "ok",
+            "version": "0.1.0",
+            "ffmpeg_available": check_ffmpeg()[0],
+            "whisper_available": check_whisper_available(),
+        }
 
     return app
 

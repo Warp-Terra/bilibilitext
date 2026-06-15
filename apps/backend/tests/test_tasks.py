@@ -1,8 +1,16 @@
+import importlib.util
+import os
+import subprocess
 import time
 
+import pytest
 from fastapi.testclient import TestClient
 
 from main import create_app
+
+whisper_installed = importlib.util.find_spec("whisper") is not None
+run_whisper = os.getenv("B2T_RUN_WHISPER_TESTS") == "1" and whisper_installed
+need_whisper = pytest.mark.skipif(not run_whisper, reason="B2T_RUN_WHISPER_TESTS not set or whisper not installed")
 
 
 def test_submit_and_poll_local_file(tmp_path, monkeypatch):
@@ -161,3 +169,48 @@ def test_empty_source_returns_400(tmp_path, monkeypatch):
         "provider": "fake",
     })
     assert resp.status_code == 400
+
+
+@need_whisper
+def test_whisper_transcribe_audio(tmp_path, monkeypatch):
+    monkeypatch.setenv("B2T_DATA_DIR", str(tmp_path))
+
+    wav_file = tmp_path / "test_tone.wav"
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+            "-ar", "16000", "-ac", "1", "-sample_fmt", "s16",
+            str(wav_file),
+        ],
+        capture_output=True,
+        check=True,
+    )
+
+    app = create_app()
+    client = TestClient(app)
+
+    resp = client.post("/api/tasks/transcribe", json={
+        "source": str(wav_file),
+        "provider": "whisper",
+        "model": "tiny",
+    })
+    assert resp.status_code == 200
+    task_id = resp.json()["task_id"]
+
+    for _ in range(60):
+        data = client.get(f"/api/tasks/{task_id}").json()
+        if data["status"] in ("completed", "failed"):
+            break
+        time.sleep(1.0)
+
+    final = client.get(f"/api/tasks/{task_id}").json()
+    assert final["status"] == "completed", f"task failed: {final.get('error_message', '')}"
+    assert final.get("result_path")
+    assert final.get("stage") is not None
+
+
+@need_whisper
+def test_whisper_model_load_works():
+    import whisper
+    model = whisper.load_model("tiny")
+    assert model is not None

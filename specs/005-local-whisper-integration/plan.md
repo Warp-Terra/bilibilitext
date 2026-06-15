@@ -1,6 +1,6 @@
 # 005-local-whisper-integration — 本地文件 Whisper 转写接入
 
-> **状态**：计划阶段
+> **状态**：已完成
 > **目标**：打通本地音频/视频文件 → 真实 Whisper 转写的完整链路，让 Whisper 成为本地转写主路径（fake 仅保留为测试/降级 provider）。在 CPU-only 开发环境下安全运行，补齐依赖检查和友好错误提示。
 > **前提**：004-progress-and-result-ui 已完成（进度条、轮询优化、进度模型已对齐，15 前端测试 + 11 后端测试通过）。
 
@@ -366,20 +366,20 @@ cd apps/backend && PYTHONPATH="" uv run python -m pytest -q
 
 ## 验收标准
 
-- [ ] `FakeTranscriber` / `FakeDownloader` 从 `tests/fakes.py` 迁移到 `services/fake_provider.py`，`b2t_adapter.py` 从新路径 import。
-- [ ] `tests/fakes.py` 已删除，测试代码中无 `from tests.fakes import`。
-- [ ] `GET /health` 返回 `ffmpeg_available` 和 `whisper_available`（布尔类型），`check_whisper_available()` 用 `importlib.util.find_spec`。
-- [ ] 全链路默认模型为 `tiny`：`ProviderConfig.model`、`AppConfigModel.default_model`、`_load_config()` defaults、`update_config()`、`get_provider_config()`、前端 Home、向导。
-- [ ] 前端 model 选择改为 `<select>` 下拉框，选项按 `PROVIDER_MODELS[provider]` 生成。
-- [ ] 前端在 provider 不可用时展示 readiness 提示；选择 `volcengine` 时提交按钮 disabled。
-- [ ] 后端 whisper 测试在 `B2T_RUN_WHISPER_TESTS=1` 时通过（含 result_path/stage 断言，不强制 result_text 非空）；默认跳过。
-- [ ] 后端 fake provider 测试全部通过（11 个原有测试不退化）。
-- [ ] 前端 `BackendClient.getHealth()` 调用 `/health` 路径正确，测试覆盖返回字段。
-- [ ] 前端测试 ≥17 个全部通过。
-- [ ] `tsc --noEmit` 通过。
-- [ ] `electron-vite build` 构建成功。
-- [ ] `docs/ROADMAP.md` 本地文件转写标记完成。
-- [ ] `docs/DEVELOPMENT.md` 包含 Whisper 安装说明和 `B2T_RUN_WHISPER_TESTS` 用法。
+- [x] `FakeTranscriber` / `FakeDownloader` 从 `tests/fakes.py` 迁移到 `services/fake_provider.py`，`b2t_adapter.py` 从新路径 import。
+- [x] `tests/fakes.py` 已删除，测试代码中无 `from tests.fakes import`。
+- [x] `GET /health` 返回 `ffmpeg_available` 和 `whisper_available`（布尔类型），`check_whisper_available()` 用 `importlib.util.find_spec`。
+- [x] 全链路默认模型为 `tiny`：`ProviderConfig.model`、`AppConfigModel.default_model`、`_load_config()` defaults、`update_config()`、`get_provider_config()`、前端 Home、向导。
+- [x] 前端 model 选择改为 `<select>` 下拉框，选项按 `PROVIDER_MODELS[provider]` 生成。
+- [x] 前端在 provider 不可用时展示 readiness 提示；选择 `volcengine` 时提交按钮 disabled。
+- [x] 后端 whisper 测试在 `B2T_RUN_WHISPER_TESTS=1` 时通过（含 result_path/stage 断言，不强制 result_text 非空）；默认跳过。
+- [x] 后端 fake provider 测试全部通过（11 个原有测试不退化）。
+- [x] 前端 `BackendClient.getHealth()` 调用 `/health` 路径正确，测试覆盖返回字段。
+- [x] 前端测试 ≥17 个全部通过。
+- [x] `tsc --noEmit` 通过。
+- [x] `electron-vite build` 构建成功。
+- [x] `docs/ROADMAP.md` 本地文件转写标记完成。
+- [x] `docs/DEVELOPMENT.md` 包含 Whisper 安装说明和 `B2T_RUN_WHISPER_TESTS` 用法。
 - [ ] 手动验证：本地音频 + whisper tiny 可以完整转写并展示结果。
 
 ---

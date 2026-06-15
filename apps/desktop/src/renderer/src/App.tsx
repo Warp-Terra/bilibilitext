@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import { createBackendClient, pollTaskWithUpdates, type BackendInfo, type AppConfig, type ProviderConfig, type BackendClient, type TranscriptionTask } from './api'
+import { createBackendClient, pollTaskWithUpdates, PROVIDER_MODELS, type BackendInfo, type AppConfig, type ProviderConfig, type BackendClient, type HealthResponse, type TranscriptionTask } from './api'
 
 type Page = 'loading' | 'welcome' | 'language' | 'engine' | 'volcengine' | 'data' | 'done' | 'main'
 
@@ -119,7 +119,7 @@ function Wizard({ config, saveConfig, onComplete }: WizardProps) {
     } else {
       const providersConfigs: ProviderConfig[] = providers.map((name) => ({
         name,
-        model: 'small',
+        model: 'tiny',
         enabled: true,
         api_key: name === 'volcengine' ? volcApiKey : '',
         app_key: name === 'volcengine' ? volcAppKey : '',
@@ -130,7 +130,7 @@ function Wizard({ config, saveConfig, onComplete }: WizardProps) {
         language,
         providers: providersConfigs,
         default_provider: providers[0] || '',
-        default_model: 'small',
+        default_model: 'tiny',
         is_configured: true,
       })
       onComplete()
@@ -350,18 +350,25 @@ interface HomeProps {
 function Home({ config, backendInfo }: HomeProps) {
   const [source, setSource] = useState('')
   const [provider, setProvider] = useState(config?.default_provider || 'fake')
-  const [model, setModel] = useState(config?.default_model || 'small')
+  const [model, setModel] = useState(config?.default_model || 'tiny')
   const [task, setTask] = useState<TranscriptionTask | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [backendError, setBackendError] = useState('')
   const [sourceError, setSourceError] = useState('')
   const [copyLabel, setCopyLabel] = useState('复制文本')
+  const [health, setHealth] = useState<HealthResponse | null>(null)
+
+  useEffect(() => {
+    if (!backendInfo) return
+    const client = createBackendClient(backendInfo)
+    client.getHealth().then(setHealth).catch(() => {})
+  }, [backendInfo])
 
   const allProviders = useMemo(() => {
     const fromConfig = config?.providers ?? []
     const hasFake = fromConfig.some((p) => p.name === 'fake')
     if (hasFake) return fromConfig
-    return [...fromConfig, { name: 'fake', model: 'small', enabled: true, api_key: '', app_key: '', access_key: '', resource_id: '' } as ProviderConfig]
+    return [...fromConfig, { name: 'fake', model: 'tiny', enabled: true, api_key: '', app_key: '', access_key: '', resource_id: '' } as ProviderConfig]
   }, [config])
 
   async function handleSubmit() {
@@ -470,21 +477,33 @@ function Home({ config, backendInfo }: HomeProps) {
             </label>
             <label>
               模型
-              <input
-                type="text"
+              <select
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
                 disabled={isSubmitting}
-                placeholder="small"
-              />
+              >
+                {(PROVIDER_MODELS[provider] || []).map((m) => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
             </label>
           </div>
+
+          {health && provider === 'whisper' && !health.whisper_available && (
+            <p className="readiness-hint">Whisper 未安装，请运行 uv sync --extra whisper</p>
+          )}
+          {health && provider === 'volcengine' && (
+            <p className="readiness-hint readiness-hint--disabled">火山引擎将在后续版本支持，请选择其他引擎</p>
+          )}
+          {health && /\.(mp4|mkv|webm|flv|avi|mov|wmv)$/i.test(source.trim()) && !health.ffmpeg_available && (
+            <p className="readiness-hint">未检测到 ffmpeg，无法提取音频</p>
+          )}
 
           <div className="home-actions">
             <button
               className="wizard-btn primary"
               onClick={handleSubmit}
-              disabled={isSubmitting}
+              disabled={isSubmitting || provider === 'volcengine'}
             >
               {isSubmitting ? '转写中...' : '开始转写'}
             </button>

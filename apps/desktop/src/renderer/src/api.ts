@@ -43,6 +43,19 @@ export interface TranscribePayload {
   model: string
 }
 
+export const PROVIDER_MODELS: Record<string, string[]> = {
+  fake: ['fake'],
+  whisper: ['tiny', 'base', 'small', 'medium', 'large'],
+  volcengine: ['bigmodel'],
+}
+
+export interface HealthResponse {
+  status: string
+  version: string
+  ffmpeg_available: boolean
+  whisper_available: boolean
+}
+
 export interface CreateTaskResponse {
   task_id: string
   status: string
@@ -63,6 +76,7 @@ export interface BackendClient {
   get: (path: string) => Promise<unknown>
   post: (path: string, body: unknown) => Promise<unknown>
   put: (path: string, body: unknown) => Promise<unknown>
+  getHealth: () => Promise<HealthResponse>
 }
 
 export function createBackendClient(info: BackendInfo, fetcher?: FetchFn): BackendClient {
@@ -109,6 +123,7 @@ export function createBackendClient(info: BackendInfo, fetcher?: FetchFn): Backe
     get: (path) => request('GET', path),
     post: (path, body) => request('POST', path, body),
     put: (path, body) => request('PUT', path, body),
+    getHealth: () => request('GET', '/health') as Promise<HealthResponse>,
   }
 }
 

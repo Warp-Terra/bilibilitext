@@ -7,7 +7,7 @@ from services.transcription import TranscriptionService
 class TranscribeRequest(BaseModel):
     source: str
     provider: str = "whisper"
-    model: str = "small"
+    model: str = "tiny"
 
 
 router = APIRouter()

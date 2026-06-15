@@ -3,6 +3,7 @@ import {
   createBackendClient,
   pollTaskWithUpdates,
   pollTaskUntilDone,
+  PROVIDER_MODELS,
   ApiError,
   type BackendClient,
   type FetchFn,
@@ -273,5 +274,45 @@ describe('pollTaskWithUpdates', () => {
     await expect(
       pollTaskWithUpdates(client, 'test-id', (t) => updates.push(t), { interval: 10, timeout: 30 }),
     ).rejects.toThrow('任务查询超时')
+  })
+})
+
+describe('PROVIDER_MODELS', () => {
+  it('whisper 模型列表包含 tiny/base/small/medium/large', () => {
+    expect(PROVIDER_MODELS.whisper).toEqual(['tiny', 'base', 'small', 'medium', 'large'])
+  })
+
+  it('fake 模型列表包含 fake', () => {
+    expect(PROVIDER_MODELS.fake).toEqual(['fake'])
+  })
+
+  it('volcengine 模型列表包含 bigmodel', () => {
+    expect(PROVIDER_MODELS.volcengine).toEqual(['bigmodel'])
+  })
+})
+
+describe('getHealth', () => {
+  const info = { port: 9999, token: 'test-token' }
+
+  it('调用 /health 路径并返回 ffmpeg_available / whisper_available', async () => {
+    let capturedURL = ''
+    const fetcher: FetchFn = vi.fn(async (url) => {
+      capturedURL = url
+      return new Response(JSON.stringify({
+        status: 'ok',
+        version: '0.1.0',
+        ffmpeg_available: true,
+        whisper_available: false,
+      }), { status: 200 })
+    })
+
+    const client = createBackendClient(info, fetcher)
+    const health = await client.getHealth()
+
+    expect(capturedURL).toBe(`http://127.0.0.1:${info.port}/health`)
+    expect(health.status).toBe('ok')
+    expect(health.version).toBe('0.1.0')
+    expect(health.ffmpeg_available).toBe(true)
+    expect(health.whisper_available).toBe(false)
   })
 })

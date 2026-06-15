@@ -7,6 +7,7 @@ bili2text 核心适配层。
 3. 提供依赖检测（ffmpeg、引擎）
 """
 
+import importlib.util
 import os
 import shutil
 import sys
@@ -30,6 +31,11 @@ def check_ffmpeg() -> tuple[bool, str | None]:
         return True, system_ffmpeg
 
     return False, None
+
+
+def check_whisper_available() -> bool:
+    """检测 whisper 是否已安装（不触发 import，避免加载 torch）。"""
+    return importlib.util.find_spec("whisper") is not None
 
 
 def check_provider(provider: str) -> bool:
@@ -75,7 +81,7 @@ def build_pipeline(provider_cfg, settings):
             model_name=provider_cfg.model,
         )
     elif provider_cfg.name == "fake":
-        from tests.fakes import FakeTranscriber, FakeDownloader
+        from services.fake_provider import FakeTranscriber, FakeDownloader
         return B2TPipeline(
             settings=settings,
             downloader=FakeDownloader(),

@@ -1,4 +1,4 @@
-"""测试用 fake 组件，替代真实下载和转写。"""
+"""Fake 转写引擎，用于测试和降级。"""
 from __future__ import annotations
 
 import sys

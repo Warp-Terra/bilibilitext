@@ -11,6 +11,8 @@ def test_health_returns_ok():
     data = response.json()
     assert data["status"] == "ok"
     assert "version" in data
+    assert isinstance(data["ffmpeg_available"], bool)
+    assert isinstance(data["whisper_available"], bool)
 
 
 def test_health_version_format():
