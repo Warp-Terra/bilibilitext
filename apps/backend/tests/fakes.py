@@ -35,7 +35,6 @@ class FakeDownloader(Downloader):
 
 class FakeTranscriber(Transcriber):
     name = "fake"
-    model_name = "fake"
 
     def transcribe(
         self,
@@ -47,13 +46,13 @@ class FakeTranscriber(Transcriber):
         if progress:
             progress.running("transcribing", message="fake_transcribe", stage_progress=0.5)
             progress.running("transcribing", message="fake_transcribe", stage_progress=1.0)
-        return {
+        result = {
             "text": f"[transcribed from {audio_path.name}]",
             "segments": [],
             "language": "zh",
-            "device": "cpu",
             "model": "fake",
         }
+        return result
 
 
 def build_fake_pipeline(settings: Settings) -> B2TPipeline:

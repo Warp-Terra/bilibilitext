@@ -57,25 +57,33 @@ def get_adapter_settings():
     return Settings.from_workspace(data_dir / "workspace")
 
 
-def build_pipeline(provider: str = "whisper", model: str = "small"):
-    """构建转写 Pipeline。"""
-    from b2t.config import Settings
+def build_pipeline(provider_cfg, settings):
+    """根据 ProviderConfig 构建 B2TPipeline。"""
     from b2t.downloaders import YtDlpDownloader
-    from b2t.factory import build_pipeline as upstream_build
-
-    # Use our settings
-    settings = get_adapter_settings()
-
-    if provider == "whisper":
-        from b2t.transcribers.whisper_local import LocalWhisperTranscriber
-        transcriber = LocalWhisperTranscriber(model=model)
-    elif provider == "volcengine":
-        from b2t.transcribers.volcengine import VolcengineFlashTranscriber
-        transcriber = VolcengineFlashTranscriber(api_key="", app_key="", access_key="", resource_id="")
-    else:
-        raise ValueError(f"不支持的引擎: {provider}")
-
     from b2t.pipeline import B2TPipeline
+
+    if provider_cfg.name == "whisper":
+        from b2t.transcribers.whisper_local import LocalWhisperTranscriber
+        transcriber = LocalWhisperTranscriber(model=provider_cfg.model)
+    elif provider_cfg.name == "volcengine":
+        from b2t.transcribers.volcengine import VolcengineFlashTranscriber
+        transcriber = VolcengineFlashTranscriber(
+            api_key=provider_cfg.api_key,
+            app_key=provider_cfg.app_key,
+            access_key=provider_cfg.access_key,
+            resource_id=provider_cfg.resource_id,
+            model_name=provider_cfg.model,
+        )
+    elif provider_cfg.name == "fake":
+        from tests.fakes import FakeTranscriber, FakeDownloader
+        return B2TPipeline(
+            settings=settings,
+            downloader=FakeDownloader(),
+            transcriber=FakeTranscriber(),
+        )
+    else:
+        raise ValueError(f"不支持的引擎: {provider_cfg.name}")
+
     return B2TPipeline(
         settings=settings,
         downloader=YtDlpDownloader(),
