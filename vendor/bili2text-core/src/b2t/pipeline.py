@@ -1,0 +1,240 @@
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from datetime import datetime
+from pathlib import Path
+
+from b2t.config import Settings
+from b2t.downloaders.base import Downloader
+from b2t.inputs import parse_source, safe_stem
+from b2t.models import DownloadResult, TranscriptResult
+from b2t.progress import ProgressReporter
+from b2t.transcribers.base import Transcriber
+
+
+class B2TPipeline:
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        downloader: Downloader,
+        transcriber: Transcriber,
+    ) -> None:
+        self.settings = settings
+        self.downloader = downloader
+        self.transcriber = transcriber
+
+    def transcribe(
+        self,
+        source_input: str,
+        *,
+        prompt: str | None = None,
+        output: Path | None = None,
+        progress: ProgressReporter | None = None,
+    ) -> TranscriptResult:
+        self.settings.ensure_directories()
+        if progress is not None:
+            progress.running("preparing", message="preparing")
+        source = parse_source(source_input)
+        downloaded: DownloadResult | None = None
+
+        if source.kind == "bilibili":
+            downloaded = self.downloader.download(source, self.settings, progress=progress)
+            audio_path = self._extract_audio(
+                downloaded.video_path,
+                safe_stem(downloaded.title or source.display_name),
+                progress=progress,
+            )
+            base_name = downloaded.title or source.display_name
+            video_path = downloaded.video_path
+        elif source.kind == "video":
+            assert source.path is not None
+            audio_path = self._extract_audio(source.path, safe_stem(source.display_name), progress=progress)
+            base_name = source.display_name
+            video_path = source.path
+        else:
+            assert source.path is not None
+            audio_path = source.path
+            base_name = source.display_name
+            video_path = None
+
+        transcription = self.transcriber.transcribe(audio_path, prompt=prompt, progress=progress)
+        text = transcription.get("text", "").strip()
+        if not text:
+            raise RuntimeError("transcriber returned an empty transcript")
+
+        if progress is not None:
+            progress.running("writing_outputs", message="writing_outputs", indeterminate=True)
+        transcript_path = self._resolve_output_path(base_name, output)
+        metadata_path = self._resolve_metadata_path(transcript_path)
+        transcript_path.parent.mkdir(parents=True, exist_ok=True)
+        transcript_path.write_text(text + "\n", encoding="utf-8")
+
+        metadata = {
+            "source": {
+                "raw_input": source.raw_input,
+                "kind": source.kind,
+                "bv": source.bv,
+                "url": source.url,
+                "path": str(source.path) if source.path else None,
+            },
+            "engine": self.transcriber.name,
+            "model": transcription.get("model"),
+            "audio_path": str(audio_path),
+            "video_path": str(video_path) if video_path else None,
+            "download": downloaded.metadata if downloaded else None,
+            "language": transcription.get("language"),
+            "generated_at": datetime.now().isoformat(),
+        }
+        metadata_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        return TranscriptResult(
+            source=source,
+            engine=self.transcriber.name,
+            model=str(transcription.get("model") or ""),
+            text=text,
+            audio_path=audio_path,
+            transcript_path=transcript_path,
+            metadata_path=metadata_path,
+            video_path=video_path,
+            metadata=metadata,
+        )
+
+    def _extract_audio(self, video_path: Path, stem: str, progress: ProgressReporter | None = None) -> Path:
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            raise RuntimeError("ffmpeg is required to extract audio but was not found on PATH")
+
+        audio_path = self.settings.audio_dir / f"{stem}.wav"
+        if progress is None:
+            result = subprocess.run(
+                [
+                    ffmpeg,
+                    "-y",
+                    "-i",
+                    str(video_path),
+                    "-vn",
+                    "-acodec",
+                    "pcm_s16le",
+                    "-ar",
+                    "16000",
+                    "-ac",
+                    "1",
+                    str(audio_path),
+                ],
+                capture_output=True,
+                encoding="utf-8",
+            )
+            if result.returncode != 0:
+                stderr = result.stderr.strip() or "unknown ffmpeg error"
+                raise RuntimeError(f"ffmpeg failed to extract audio: {stderr}")
+            return audio_path
+
+        duration = _probe_media_duration_seconds(video_path)
+        progress.running(
+            "extracting_audio",
+            message="extracting_audio",
+            stage_progress=0.0 if duration else None,
+            indeterminate=duration is None,
+        )
+        command = [
+            ffmpeg,
+            "-y",
+            "-i",
+            str(video_path),
+            "-vn",
+            "-acodec",
+            "pcm_s16le",
+            "-ar",
+            "16000",
+            "-ac",
+            "1",
+            "-progress",
+            "pipe:1",
+            "-nostats",
+            str(audio_path),
+        ]
+        process = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            encoding="utf-8",
+        )
+        assert process.stdout is not None
+        for line in process.stdout:
+            parsed_seconds = _parse_ffmpeg_progress_seconds(line.strip())
+            if parsed_seconds is None or duration in (None, 0):
+                continue
+            progress.running(
+                "extracting_audio",
+                message="extracting_audio",
+                stage_progress=min(1.0, parsed_seconds / duration),
+            )
+        stderr_text = ""
+        if process.stderr is not None:
+            stderr_text = process.stderr.read()
+        returncode = process.wait()
+        if returncode != 0:
+            stderr = stderr_text.strip() or "unknown ffmpeg error"
+            raise RuntimeError(f"ffmpeg failed to extract audio: {stderr}")
+        return audio_path
+
+    def _resolve_output_path(self, base_name: str, output: Path | None) -> Path:
+        if output is None:
+            timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            return self.settings.transcripts_original_dir / f"{safe_stem(base_name)}-{timestamp}.txt"
+
+        output = output.expanduser()
+        if output.suffix.lower() != ".txt":
+            if output.exists() and output.is_dir():
+                return output / f"{safe_stem(base_name)}.txt"
+            return output.with_suffix(".txt")
+        return output
+
+    def _resolve_metadata_path(self, transcript_path: Path) -> Path:
+        if transcript_path.is_relative_to(self.settings.workspace_root):
+            return self.settings.metadata_dir / f"{transcript_path.stem}.json"
+        return transcript_path.with_suffix(".json")
+
+
+def _parse_ffmpeg_progress_seconds(line: str) -> float | None:
+    if line.startswith("out_time_ms="):
+        try:
+            return int(line.split("=", 1)[1]) / 1_000_000
+        except ValueError:
+            return None
+    if line.startswith("out_time_us="):
+        try:
+            return int(line.split("=", 1)[1]) / 1_000_000
+        except ValueError:
+            return None
+    return None
+
+
+def _probe_media_duration_seconds(video_path: Path) -> float | None:
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return None
+    result = subprocess.run(
+        [
+            ffprobe,
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            str(video_path),
+        ],
+        capture_output=True,
+        encoding="utf-8",
+    )
+    if result.returncode != 0:
+        return None
+    try:
+        value = float((result.stdout or "").strip())
+    except ValueError:
+        return None
+    return value if value > 0 else None

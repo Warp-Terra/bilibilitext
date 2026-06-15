@@ -8,7 +8,7 @@
 
 ## 复用架构
 
-本项目不直接 fork 上游仓库作为整体产品，而是将上游核心模块**作为 library 引入**，在 `vendor/bili2text-core/` 下管理，再在我们的 `apps/backend/` 中作为依赖调用。
+本项目不直接 fork 上游仓库作为整体产品，而是将上游核心模块**复制到 `vendor/bili2text-core/`** 作为普通源码管理（非 git submodule），再在我们的 `apps/backend/` 中作为依赖调用。
 
 ```text
 vendor/
@@ -107,9 +107,9 @@ apps/
 
 ## 上游同步策略
 
-- 当前以 v0.3.0 或 main 分支的某个 commit 为基线。
-- 使用 git submodule 管理，定期检查上游更新。
-- 上游有 bug 修复或新功能时，评估后合并到我们的 vendor/ 中。
+- 当前基线：v0.3.0，commit `1c6885b`。
+- 上游核心源码直接存放在 `vendor/bili2text-core/src/b2t/`，作为普通文件加入版本管理。
+- 上游有 bug 修复或新功能时，手动对比上游变更并合入。
 - 我们对上游的修改如需合并回上游，通过 PR 提交。
 
 ## 许可说明

@@ -38,8 +38,7 @@ cd ../backend
 uv sync --extra whisper --extra web --extra volcengine
 
 # 导入上游 bili2text 核心（首次）
-cd vendor
-git submodule update --init
+# 上游源码已直接存放在 vendor/bili2text-core/，无需额外操作
 ```
 
 ## 日常开发
