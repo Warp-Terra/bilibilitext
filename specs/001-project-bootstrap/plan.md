@@ -1,6 +1,6 @@
 # 001-project-bootstrap — 项目骨架搭建
 
-> **状态**：计划阶段
+> **状态**：已完成
 > **目标**：搭建 Electron + React + Python 项目骨架，完成文档体系，引入上游 bili2text 核心代码。
 
 ## 任务目标
@@ -58,10 +58,10 @@ mkdir -p .github/workflows
 
 ## 验收标准
 
-- [ ] 项目目录结构创建完成
-- [ ] `pnpm run dev` 可启动 Electron 窗口
-- [ ] `uv run uvicorn main:app` 可启动 Python backend
-- [ ] `/health` 返回 `{"status": "ok"}`
-- [ ] Electron 窗口可调用 `/health` 并显示结果
-- [ ] 关闭 Electron 时 backend 进程被清理
-- [ ] 所有文档文件已创建
+- [x] 项目目录结构创建完成
+- [x] `pnpm run dev` 可启动 Electron 窗口
+- [x] `uv run uvicorn main:app` 可启动 Python backend
+- [x] `/health` 返回 `{"status": "ok"}`
+- [x] Electron 窗口可调用 `/health` 并显示结果
+- [x] 关闭 Electron 时 backend 进程被清理
+- [x] 所有文档文件已创建
