@@ -1,47 +1,432 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 
 interface BackendInfo {
   port: number
   token: string
 }
 
+interface AppConfig {
+  language: string
+  enabled_providers: string[]
+  default_provider: string
+  default_model: string
+  is_configured: boolean
+  data_dir?: string
+  volcengine_api_key?: string
+  volcengine_app_key?: string
+  volcengine_access_key?: string
+  volcengine_resource_id?: string
+}
+
+type Page = 'loading' | 'welcome' | 'language' | 'engine' | 'volcengine' | 'data' | 'done' | 'main'
+
 function App() {
   const [backendInfo, setBackendInfo] = useState<BackendInfo | null>(null)
-  const [healthStatus, setHealthStatus] = useState<string>('checking...')
+  const [config, setConfig] = useState<AppConfig | null>(null)
+  const [page, setPage] = useState<Page>('loading')
+  const [wizardStep, setWizardStep] = useState(0)
+  const [loading, setLoading] = useState(true)
+
+  const apiFetch = useCallback(
+    async (path: string, options: RequestInit = {}) => {
+      if (!backendInfo) throw new Error('Backend not connected')
+      const res = await fetch(`http://127.0.0.1:${backendInfo.port}${path}`, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-API-Token': backendInfo.token,
+          ...options.headers
+        }
+      })
+      if (!res.ok) {
+        const text = await res.text()
+        throw new Error(`API error ${res.status}: ${text}`)
+      }
+      return res.json()
+    },
+    [backendInfo]
+  )
 
   useEffect(() => {
-    window.electronAPI.getBackendInfo().then((info) => {
-      setBackendInfo(info)
-      checkHealth(info)
-    })
+    let retries = 0
+    const maxRetries = 30
+
+    function tryConnect() {
+      window.electronAPI
+        .getBackendInfo()
+        .then((info: BackendInfo) => {
+          setBackendInfo(info)
+          return fetch(`http://127.0.0.1:${info.port}/health`, {
+            headers: { 'X-API-Token': info.token }
+          })
+        })
+        .then((res: Response | void) => {
+          if (res && res.ok) {
+            return fetch(`http://127.0.0.1:${backendInfo!.port}/api/config`, {
+              headers: { 'X-API-Token': backendInfo!.token }
+            })
+          }
+          throw new Error('Backend not ready')
+        })
+        .then((res) => res && res.json())
+        .then((cfg: AppConfig) => {
+          setConfig(cfg)
+          if (cfg.is_configured) {
+            setPage('main')
+          } else {
+            setPage('welcome')
+          }
+          setLoading(false)
+        })
+        .catch(() => {
+          retries++
+          if (retries < maxRetries) {
+            setTimeout(tryConnect, 800)
+          } else {
+            setLoading(false)
+            setPage('loading')
+          }
+        })
+    }
+    tryConnect()
   }, [])
 
-  async function checkHealth(info: BackendInfo) {
-    try {
-      const res = await fetch(`http://127.0.0.1:${info.port}/health`, {
-        headers: { 'X-API-Token': info.token }
+  const saveConfig = useCallback(
+    async (update: Partial<AppConfig>) => {
+      if (!backendInfo) return
+      const result = await fetch(`http://127.0.0.1:${backendInfo.port}/api/config`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-API-Token': backendInfo.token
+        },
+        body: JSON.stringify(update)
       })
-      const data = await res.json()
-      setHealthStatus(data.status)
-    } catch {
-      setHealthStatus('backend unreachable')
+      return result.json()
+    },
+    [backendInfo]
+  )
+
+  if (loading) {
+    return (
+      <div className="app">
+        <div className="loading-screen">
+          <div className="loading-spinner" />
+          <p>正在启动 Bili2Text...</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (page === 'loading' && !loading) {
+    return (
+      <div className="app">
+        <div className="error-screen">
+          <h2>无法连接到后端服务</h2>
+          <p>请确保 Python 后端已正确安装和启动。</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (page !== 'main') {
+    return (
+      <Wizard
+        config={config}
+        backendInfo={backendInfo}
+        saveConfig={saveConfig}
+        onComplete={() => setPage('main')}
+      />
+    )
+  }
+
+  return <Home config={config} backendInfo={backendInfo} />
+}
+
+interface WizardProps {
+  config: AppConfig | null
+  backendInfo: BackendInfo | null
+  saveConfig: (update: Partial<AppConfig>) => Promise<AppConfig>
+  onComplete: () => void
+}
+
+function Wizard({ config, backendInfo, saveConfig, onComplete }: WizardProps) {
+  const [step, setStep] = useState(0)
+  const [language, setLanguage] = useState('zh-CN')
+  const [providers, setProviders] = useState<string[]>(['volcengine', 'whisper'])
+  const [volcApiKey, setVolcApiKey] = useState('')
+  const [volcAppKey, setVolcAppKey] = useState('')
+  const [volcAccessKey, setVolcAccessKey] = useState('')
+  const [volcResourceId, setVolcResourceId] = useState('')
+
+  const steps = [
+    { id: 'welcome', title: '欢迎使用 Bili2Text' },
+    { id: 'language', title: '选择语言' },
+    { id: 'engine', title: '选择转写引擎' },
+    { id: 'volcengine', title: '火山引擎配置' },
+    { id: 'data', title: '数据目录' },
+    { id: 'done', title: '准备就绪' }
+  ]
+
+  const filteredSteps = providers.includes('volcengine')
+    ? steps
+    : steps.filter((s) => s.id !== 'volcengine')
+
+  async function handleNext() {
+    if (step < filteredSteps.length - 1) {
+      setStep(step + 1)
+    } else {
+      await saveConfig({
+        language,
+        enabled_providers: providers,
+        default_provider: providers[0] || '',
+        is_configured: true,
+        volcengine_api_key: volcApiKey,
+        volcengine_app_key: volcAppKey,
+        volcengine_access_key: volcAccessKey,
+        volcengine_resource_id: volcResourceId
+      })
+      onComplete()
     }
   }
 
+  function toggleProvider(provider: string) {
+    setProviders((prev) =>
+      prev.includes(provider)
+        ? prev.filter((p) => p !== provider)
+        : [...prev, provider]
+    )
+  }
+
+  function renderStep() {
+    const stepId = filteredSteps[step].id
+
+    switch (stepId) {
+      case 'welcome':
+        return (
+          <div className="wizard-step">
+            <h2>欢迎使用 Bili2Text</h2>
+            <p className="wizard-desc">
+              Bili2Text 是一款将 Bilibili 视频转文字的桌面工具。
+              支持本地引擎和云端服务，数据保存在程序目录下，免安装绿色运行。
+            </p>
+            <p className="wizard-desc">
+              接下来将引导您完成首次设置，只需几步即可开始使用。
+            </p>
+          </div>
+        )
+
+      case 'language':
+        return (
+          <div className="wizard-step">
+            <h2>选择界面语言</h2>
+            <div className="wizard-options">
+              <label className={`wizard-option ${language === 'zh-CN' ? 'selected' : ''}`}>
+                <input
+                  type="radio"
+                  name="language"
+                  value="zh-CN"
+                  checked={language === 'zh-CN'}
+                  onChange={() => setLanguage('zh-CN')}
+                />
+                <span>简体中文</span>
+              </label>
+              <label className={`wizard-option ${language === 'en-US' ? 'selected' : ''}`}>
+                <input
+                  type="radio"
+                  name="language"
+                  value="en-US"
+                  checked={language === 'en-US'}
+                  onChange={() => setLanguage('en-US')}
+                />
+                <span>English</span>
+              </label>
+            </div>
+          </div>
+        )
+
+      case 'engine':
+        return (
+          <div className="wizard-step">
+            <h2>选择转写引擎</h2>
+            <p className="wizard-desc">选择您想要使用的转写方式，可以多选：</p>
+            <div className="wizard-options">
+              <label className={`wizard-option ${providers.includes('volcengine') ? 'selected' : ''}`}>
+                <input
+                  type="checkbox"
+                  checked={providers.includes('volcengine')}
+                  onChange={() => toggleProvider('volcengine')}
+                />
+                <div>
+                  <strong>火山引擎（云端）</strong>
+                  <p>字节跳动商用语音识别，准确率高，需要 API Key 和联网</p>
+                </div>
+              </label>
+              <label className={`wizard-option ${providers.includes('whisper') ? 'selected' : ''}`}>
+                <input
+                  type="checkbox"
+                  checked={providers.includes('whisper')}
+                  onChange={() => toggleProvider('whisper')}
+                />
+                <div>
+                  <strong>Whisper（本地）</strong>
+                  <p>OpenAI 开源语音识别，完全离线，需下载模型文件</p>
+                </div>
+              </label>
+            </div>
+            {providers.length === 0 && (
+              <p className="wizard-error">请至少选择一个引擎</p>
+            )}
+          </div>
+        )
+
+      case 'volcengine':
+        return (
+          <div className="wizard-step">
+            <h2>火山引擎配置</h2>
+            <p className="wizard-desc">请填写您的火山引擎 API 凭证：</p>
+            <div className="wizard-form">
+              <label>
+                API Key
+                <input
+                  type="password"
+                  value={volcApiKey}
+                  onChange={(e) => setVolcApiKey(e.target.value)}
+                  placeholder="请输入 API Key"
+                />
+              </label>
+              <label>
+                App Key
+                <input
+                  type="password"
+                  value={volcAppKey}
+                  onChange={(e) => setVolcAppKey(e.target.value)}
+                  placeholder="请输入 App Key"
+                />
+              </label>
+              <label>
+                Access Key
+                <input
+                  type="password"
+                  value={volcAccessKey}
+                  onChange={(e) => setVolcAccessKey(e.target.value)}
+                  placeholder="请输入 Access Key"
+                />
+              </label>
+              <label>
+                Resource ID
+                <input
+                  type="text"
+                  value={volcResourceId}
+                  onChange={(e) => setVolcResourceId(e.target.value)}
+                  placeholder="请输入 Resource ID"
+                />
+              </label>
+            </div>
+            <p className="wizard-hint">稍后可在设置中修改这些内容。</p>
+          </div>
+        )
+
+      case 'data':
+        return (
+          <div className="wizard-step">
+            <h2>数据目录</h2>
+            <p className="wizard-desc">
+              所有转写结果、日志和配置文件将保存在程序目录下的 <code>data/</code> 文件夹中。
+              您可以整体移动程序文件夹，所有数据都会跟随。
+            </p>
+            <p className="wizard-desc">
+              当前数据目录：<code>{config?.data_dir || '(自动检测)'}</code>
+            </p>
+          </div>
+        )
+
+      case 'done':
+        return (
+          <div className="wizard-step">
+            <h2>设置完成</h2>
+            <p className="wizard-desc">
+              您已选择：
+            </p>
+            <ul className="wizard-summary">
+              <li>语言：{language === 'zh-CN' ? '简体中文' : 'English'}</li>
+              <li>引擎：{providers.join(', ')}</li>
+              {providers.includes('volcengine') && <li>火山引擎 API：已配置</li>}
+            </ul>
+            <p className="wizard-desc">点击"开始使用"进入主界面。</p>
+          </div>
+        )
+
+      default:
+        return null
+    }
+  }
+
+  const canNext = step === 1 || (stepId() !== 'engine' || providers.length > 0)
+  function stepId() {
+    return filteredSteps[step].id
+  }
+
+  return (
+    <div className="app wizard-app">
+      <div className="wizard-container">
+        <div className="wizard-progress">
+          {filteredSteps.map((s, i) => (
+            <div
+              key={s.id}
+              className={`wizard-dot ${i === step ? 'active' : ''} ${i < step ? 'done' : ''}`}
+            />
+          ))}
+        </div>
+        <div className="wizard-content">{renderStep()}</div>
+        <div className="wizard-actions">
+          {step > 0 && (
+            <button className="wizard-btn secondary" onClick={() => setStep(step - 1)}>
+              上一步
+            </button>
+          )}
+          <button
+            className="wizard-btn primary"
+            onClick={handleNext}
+            disabled={stepId() === 'engine' && providers.length === 0}
+          >
+            {step < filteredSteps.length - 1 ? '下一步' : '开始使用'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+interface HomeProps {
+  config: AppConfig | null
+  backendInfo: BackendInfo | null
+}
+
+function Home({ config, backendInfo }: HomeProps) {
   return (
     <div className="app">
       <header className="app-header">
         <h1>Bili2Text</h1>
-        <p>Bilibili 视频转文字桌面应用</p>
+        <p>Bilibili 视频转文字</p>
       </header>
       <main className="app-main">
-        <div className="status-card">
-          <h2>系统状态</h2>
-          <p>
-            Backend 端口：{backendInfo?.port ?? 'loading...'}
-          </p>
-          <p>
-            健康检查：<span className={healthStatus === 'ok' ? 'status-ok' : 'status-error'}>{healthStatus}</span>
+        <div className="home-card">
+          <h2>转写视频</h2>
+          <p>粘贴 Bilibili 链接或选择本地文件开始转写。</p>
+          <div className="input-area">
+            <textarea
+              className="source-input"
+              placeholder="在此粘贴 Bilibili 视频链接，每行一个..."
+              rows={3}
+            />
+            <div className="home-actions">
+              <button className="wizard-btn primary">选择文件</button>
+              <button className="wizard-btn primary">开始转写</button>
+            </div>
+          </div>
+          <p className="home-hint">
+            当前引擎：{config?.default_provider || '未选择'} | 模型：{config?.default_model || '默认'}
           </p>
         </div>
       </main>

@@ -1,3 +1,5 @@
+/// <reference types="electron-vite/node" />
+
 export interface BackendInfo {
   port: number
   token: string

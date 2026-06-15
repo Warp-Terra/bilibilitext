@@ -1,0 +1,68 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: '9'
+
+      - name: Install frontend dependencies
+        run: pnpm install
+        working-directory: apps/desktop
+
+      - name: Build frontend
+        run: pnpm run build
+        working-directory: apps/desktop
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install uv
+        run: pip install uv
+
+      - name: Install backend dependencies
+        run: uv sync --extra web
+        working-directory: apps/backend
+
+      - name: Build Python backend
+        run: uv run pyinstaller build.spec
+        working-directory: apps/backend
+
+      - name: Package Electron
+        run: pnpm run package
+        working-directory: apps/desktop
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bili2Text-Portable-x64
+          path: apps/desktop/release/Bili2Text-Portable-x64.zip
+
+      - name: Create Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: apps/desktop/release/Bili2Text-Portable-x64.zip
