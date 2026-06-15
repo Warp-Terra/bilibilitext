@@ -502,3 +502,38 @@ body {
   padding: 6px 16px;
   font-size: 12px;
 }
+
+/* Progress Bar */
+.task-progress-bar {
+  margin-top: 12px;
+  height: 6px;
+  background: #0f3460;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.task-progress-fill {
+  height: 100%;
+  background: #fb7299;
+  border-radius: 3px;
+  transition: width 0.3s ease;
+  min-width: 2%;
+}
+
+.task-progress-fill--indeterminate {
+  width: 40% !important;
+  animation: progressIndeterminate 1.5s ease-in-out infinite;
+}
+
+@keyframes progressIndeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(350%); }
+}
+
+/* Task Stage */
+.task-stage {
+  font-size: 13px;
+  color: #a0a0b0;
+  margin-top: 2px;
+  margin-bottom: 4px;
+}

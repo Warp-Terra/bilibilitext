@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import { createBackendClient, pollTaskUntilDone, type BackendInfo, type AppConfig, type ProviderConfig, type BackendClient, type TranscriptionTask } from './api'
+import { createBackendClient, pollTaskWithUpdates, type BackendInfo, type AppConfig, type ProviderConfig, type BackendClient, type TranscriptionTask } from './api'
 
 type Page = 'loading' | 'welcome' | 'language' | 'engine' | 'volcengine' | 'data' | 'done' | 'main'
 
@@ -355,6 +355,7 @@ function Home({ config, backendInfo }: HomeProps) {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [backendError, setBackendError] = useState('')
   const [sourceError, setSourceError] = useState('')
+  const [copyLabel, setCopyLabel] = useState('复制文本')
 
   const allProviders = useMemo(() => {
     const fromConfig = config?.providers ?? []
@@ -367,6 +368,7 @@ function Home({ config, backendInfo }: HomeProps) {
     setSourceError('')
     setBackendError('')
     setTask(null)
+    setCopyLabel('复制文本')
 
     if (!source.trim()) {
       setSourceError('请输入视频链接或文件路径')
@@ -386,8 +388,9 @@ function Home({ config, backendInfo }: HomeProps) {
         model,
       }) as { task_id: string; status: string }
 
-      const result = await pollTaskUntilDone(client, res.task_id)
-      setTask(result)
+      await pollTaskWithUpdates(client, res.task_id, (updated) => {
+        setTask(updated)
+      })
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       setBackendError(msg)
@@ -400,6 +403,8 @@ function Home({ config, backendInfo }: HomeProps) {
     if (task?.result_text) {
       try {
         await navigator.clipboard.writeText(task.result_text)
+        setCopyLabel('已复制')
+        setTimeout(() => setCopyLabel('复制文本'), 2000)
       } catch {
         // clipboard may not be available
       }
@@ -408,7 +413,19 @@ function Home({ config, backendInfo }: HomeProps) {
 
   const statusLabel: Record<string, string> = {
     queued: '排队中',
-    transcribing: '转写中',
+    running: '运行中',
+    completed: '已完成',
+    failed: '失败',
+  }
+
+  const stageLabel: Record<string, string> = {
+    queued: '排队中',
+    preparing: '准备中',
+    downloading: '下载中',
+    extracting_audio: '提取音频',
+    transcribing: '识别语音',
+    writing_outputs: '保存结果',
+    indexing: '更新索引',
     completed: '已完成',
     failed: '失败',
   }
@@ -475,12 +492,25 @@ function Home({ config, backendInfo }: HomeProps) {
 
           {backendError && <div className="task-error">{backendError}</div>}
 
+          {task && task.status === 'running' && (
+            <div className="task-progress-bar">
+              <div
+                className={`task-progress-fill ${task.indeterminate ? 'task-progress-fill--indeterminate' : ''}`}
+                style={{ width: task.indeterminate ? undefined : `${(task.progress * 100).toFixed(0)}%` }}
+              />
+            </div>
+          )}
+
           {task && (
             <div className="task-section">
-              <div className={`task-status task-status--${task.status}`}>
+              <div className={`task-status task-status--${task.status === 'running' ? 'transcribing' : task.status}`}>
                 <span className="status-badge">{statusLabel[task.status] || task.status}</span>
                 {task.message && <span className="status-message">{task.message}</span>}
               </div>
+
+              {task.stage && (
+                <div className="task-stage">{stageLabel[task.stage] || task.stage}</div>
+              )}
 
               {task.id && <p className="task-path">任务 ID：{task.id}</p>}
 
@@ -488,9 +518,13 @@ function Home({ config, backendInfo }: HomeProps) {
                 <div className="task-result-wrap">
                   <pre className="task-result">{task.result_text}</pre>
                   <button className="task-copy-btn wizard-btn primary" onClick={handleCopyResult}>
-                    复制文本
+                    {copyLabel}
                   </button>
                 </div>
+              )}
+
+              {task.status === 'completed' && !task.result_text && (
+                <p className="task-path">转写结果为空</p>
               )}
 
               {task.status === 'completed' && task.result_path && (
