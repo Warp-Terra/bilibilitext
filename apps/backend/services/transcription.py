@@ -7,15 +7,18 @@ from enum import Enum
 from threading import Lock
 
 from b2t_adapter import build_pipeline, get_adapter_settings
+from b2t.progress import ProgressReporter
 
 
 class TaskStatus(str, Enum):
     QUEUED = "queued"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    # 旧值保留以兼容，不再由 _run_transcription 使用
     DOWNLOADING = "downloading"
     EXTRACTING = "extracting_audio"
     TRANSCRIBING = "transcribing"
-    COMPLETED = "completed"
-    FAILED = "failed"
 
 
 @dataclass
@@ -25,8 +28,10 @@ class TranscriptionTask:
     provider: str = ""
     model: str = ""
     status: TaskStatus = TaskStatus.QUEUED
+    stage: str = ""
     progress: float = 0.0
     message: str = ""
+    indeterminate: bool = False
     result_text: str = ""
     result_path: str = ""
     error_message: str = ""
@@ -53,10 +58,23 @@ class TranscriptionService:
         with self._lock:
             return list(self._tasks.values())
 
+    def _on_progress(self, snapshot) -> None:
+        with self._lock:
+            task = self._tasks.get(snapshot.task_id)
+            if task is None:
+                return
+            task.status = snapshot.status
+            task.stage = snapshot.stage
+            task.message = snapshot.message
+            task.progress = snapshot.percent
+            task.indeterminate = snapshot.indeterminate
+
     def _run_transcription(self, task_id: str) -> None:
         task = self.get_task(task_id)
         if task is None:
             return
+
+        reporter = ProgressReporter(task_id, callback=self._on_progress)
 
         try:
             config = self._load_config()
@@ -75,19 +93,16 @@ class TranscriptionService:
             settings = get_adapter_settings()
             pipeline = build_pipeline(provider_cfg, settings)
 
-            task.status = TaskStatus.TRANSCRIBING
-            task.message = "transcribing"
-            result = pipeline.transcribe(task.source)
+            result = pipeline.transcribe(task.source, progress=reporter)
+            reporter.completed("completed")
 
-            task.status = TaskStatus.COMPLETED
-            task.progress = 1.0
-            task.result_text = result.text
-            task.result_path = str(result.transcript_path)
-            task.message = "completed"
+            with self._lock:
+                task.result_text = result.text
+                task.result_path = str(result.transcript_path)
         except Exception as exc:
-            task.status = TaskStatus.FAILED
-            task.error_message = str(exc)
-            task.message = "failed"
+            reporter.failed(str(exc))
+            with self._lock:
+                task.error_message = str(exc)
 
     def _load_config(self):
         from api.config import _load_config

@@ -37,8 +37,10 @@ async def list_tasks() -> dict:
                 "provider": t.provider,
                 "model": t.model,
                 "status": t.status,
+                "stage": t.stage,
                 "progress": t.progress,
                 "message": t.message,
+                "indeterminate": t.indeterminate,
                 "error_message": t.error_message,
             }
             for t in tasks
@@ -57,8 +59,10 @@ async def get_task(task_id: str) -> dict:
         "provider": task.provider,
         "model": task.model,
         "status": task.status,
+        "stage": task.stage,
         "progress": task.progress,
         "message": task.message,
+        "indeterminate": task.indeterminate,
         "result_text": task.result_text,
         "result_path": task.result_path,
         "error_message": task.error_message,
