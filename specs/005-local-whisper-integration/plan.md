@@ -1,12 +1,12 @@
 # 005-local-whisper-integration — 本地文件 Whisper 转写接入
 
 > **状态**：计划阶段
-> **目标**：打通本地音频/视频文件 → 真实 Whisper 转写的完整链路，替换 fake provider 为真实转写。在 CPU-only 开发环境下安全运行，补齐依赖检查和友好错误提示。
+> **目标**：打通本地音频/视频文件 → 真实 Whisper 转写的完整链路，让 Whisper 成为本地转写主路径（fake 仅保留为测试/降级 provider）。在 CPU-only 开发环境下安全运行，补齐依赖检查和友好错误提示。
 > **前提**：004-progress-and-result-ui 已完成（进度条、轮询优化、进度模型已对齐，15 前端测试 + 11 后端测试通过）。
 
 ## 任务目标
 
-1. 本地音频文件走真实 Whisper 转写，替换 fake 占位。
+1. 本地音频文件走真实 Whisper 转写，作为本地转写主路径。
 2. 本地视频文件走 ffmpeg 提取音频 → Whisper 转写。
 3. 全流程支持 CPU-only 环境（无 GPU）。
 4. 默认模型从 `small` 调整为 `tiny`，保证 CPU 开发验证速度。
@@ -74,7 +74,7 @@
 005 只需保证：
 - 开发/测试环境不安装 CUDA 依赖（当前 WSL 已满足）
 - 首次导入 `whisper` 时 `torch` 会自动跟随安装
-  - 模型文件首次下载到 `~/.cache/whisper/`（由 `openai-whisper` 库管理，无需我们处理）
+- 模型文件首次下载到 `~/.cache/whisper/`（由 `openai-whisper` 库管理，无需我们处理）
 
 ### ffmpeg 依赖——音频提取必需
 
@@ -200,7 +200,6 @@
   }
   ```
 - `Home` 组件中 model 输入从 `<input type="text">` 改为 `<select>`，选项根据 `PROVIDER_MODELS[provider]` 动态生成。
-- 首次启动向导中 `ProviderConfig` 的 `model` 字段同步改为 `"tiny"`。
 
 **涉及文件**：
 
@@ -238,14 +237,6 @@
     ```
   - `BackendClient` 接口新增 `getHealth(): Promise<HealthResponse>` 方法签名。
   - `createBackendClient` 返回对象中新增 `getHealth: () => request('GET', '/health')`。
-  - 新增 `HealthResponse` 类型：
-    ```typescript
-    export interface HealthResponse {
-      status: string
-      ffmpeg_available: boolean
-      whisper_available: boolean
-    }
-    ```
 
 **涉及文件**：
 
@@ -384,7 +375,7 @@ cd apps/backend && PYTHONPATH="" uv run python -m pytest -q
 - [ ] 后端 whisper 测试在 `B2T_RUN_WHISPER_TESTS=1` 时通过（含 result_path/stage 断言，不强制 result_text 非空）；默认跳过。
 - [ ] 后端 fake provider 测试全部通过（11 个原有测试不退化）。
 - [ ] 前端 `BackendClient.getHealth()` 调用 `/health` 路径正确，测试覆盖返回字段。
-- [ ] 前端测试 ≥16 个全部通过。
+- [ ] 前端测试 ≥17 个全部通过。
 - [ ] `tsc --noEmit` 通过。
 - [ ] `electron-vite build` 构建成功。
 - [ ] `docs/ROADMAP.md` 本地文件转写标记完成。
