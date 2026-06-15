@@ -52,6 +52,12 @@ pnpm run dev
 
 # 构建前端
 pnpm run build
+
+# 运行前端单元测试
+pnpm run test
+
+# 类型检查
+pnpm run lint
 ```
 
 ### 后端开发（Python API）
@@ -75,7 +81,7 @@ PYTHONPATH="" uv run python -m pytest tests/test_tasks.py -v
 ```bash
 # 启动完整应用（Electron + Backend）
 cd apps/desktop
-pnpm run start
+pnpm run dev
 ```
 
 ## 构建打包
@@ -113,7 +119,8 @@ pnpm run package
 | 层级 | 位置 | 说明 |
 |---|---|---|
 | Python 单元测试 | `apps/backend/tests/` | 转写逻辑、API、任务管理 |
-| React 组件测试 | `apps/desktop/src/__tests__/` | 页面组件 |
+| 前端 API client 测试 | `apps/desktop/src/renderer/src/` | BackendClient、polling（Vitest） |
+| React 组件测试 | `apps/desktop/src/renderer/src/` | 页面组件（待引入 React Testing Library） |
 | E2E 集成测试 | `apps/desktop/e2e/` | Electron 完整流程 |
 | Windows 冒烟测试 | 手动 | 解压→启动→转写→退出→检查数据 |
 

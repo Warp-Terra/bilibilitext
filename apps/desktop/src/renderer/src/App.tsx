@@ -76,7 +76,6 @@ function App() {
     return (
       <Wizard
         config={config}
-        backendInfo={backendInfo}
         saveConfig={saveConfig}
         onComplete={() => setPage('main')}
       />
@@ -88,7 +87,6 @@ function App() {
 
 interface WizardProps {
   config: AppConfig | null
-  backendInfo: BackendInfo | null
   saveConfig: (update: Record<string, unknown>) => Promise<AppConfig>
   onComplete: () => void
 }
@@ -311,10 +309,7 @@ function Wizard({ config, saveConfig, onComplete }: WizardProps) {
     }
   }
 
-  const canNext = step === 1 || (stepId() !== 'engine' || providers.length > 0)
-  function stepId() {
-    return filteredSteps[step].id
-  }
+  const stepId = () => filteredSteps[step].id
 
   return (
     <div className="app wizard-app">

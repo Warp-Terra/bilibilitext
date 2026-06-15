@@ -20,7 +20,7 @@ Bili2Text.exe（Electron Main Process）
               ├─ 历史记录页
               └─ 设置页
               │
-              └─ 通过 fetch/WebSocket 调用 Backend API
+              └─ 通过 BackendClient（REST + polling）调用 Backend API；WebSocket 延后
 ```
 
 ## 进程通信
@@ -30,7 +30,7 @@ Bili2Text.exe（Electron Main Process）
 - 主进程管理 Python 后端生命周期。
 
 ### React Renderer → Python Backend
-- REST API（HTTP）：配置读写、任务提交、任务查询。
+- REST API（HTTP）：配置读写、任务提交、任务查询。前端通过 `api.ts` 的 `BackendClient` 封装 HTTP 调用。
 - 任务进度：当前通过 REST 轮询 `GET /api/tasks/{id}` 查询状态；后续扩展为 WebSocket 实时推送。
 - 端口随机分配，启动时由 Backend 写入临时文件，Electron 读取后传给 Renderer。
 
@@ -45,7 +45,7 @@ Bili2Text.exe（Electron Main Process）
 用户输入 B站链接 / 本地文件
   → React 前端
   → POST /api/tasks/transcribe
-  → Python TaskService
+  → Python TranscriptionService
   → yt-dlp 下载视频 / 本地文件直接读取
   → ffmpeg 提取音频（bin/ffmpeg.exe）
   → Whisper / SenseVoice / 火山引擎转写
