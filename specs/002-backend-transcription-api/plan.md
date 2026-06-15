@@ -1,6 +1,6 @@
 # 002-backend-transcription-api — 后端转写任务 API
 
-> **状态**：计划阶段
+> **状态**：已完成
 > **目标**：在后端接入上游 B2TPipeline，提供提交转写任务、查询状态和结果的标准 API。
 > **前提**：001-project-bootstrap 已完成（后端 /health、/api/config、b2t_adapter 可用）。
 
@@ -692,10 +692,11 @@ git commit -m "test: 添加任务 API 测试"
 
 ## 验收标准
 
-- [ ] 配置模型从裸 dict 迁移到 `AppConfigModel`
-- [ ] `POST /api/tasks/transcribe` 接受 source/provider/model 并返回 task_id
-- [ ] `GET /api/tasks/{task_id}` 返回任务详情（status、progress、result_text）
-- [ ] `GET /api/tasks` 返回任务列表
-- [ ] 任务在后端子线程执行，API 请求不阻塞
-- [ ] fake pipeline 模式下，所有 task 测试通过
+- [x] 配置模型从裸 dict 迁移到 `AppConfigModel`
+- [x] `POST /api/tasks/transcribe` 接受 source/provider/model 并返回 task_id
+- [x] `GET /api/tasks/{task_id}` 返回任务详情（status、progress、result_text）
+- [x] `GET /api/tasks` 返回任务列表
+- [x] 任务在后端子线程执行，API 请求不阻塞
+- [x] fake pipeline 模式下，所有 task 测试通过
+- [x] 测试总数 ≥ 8，全部通过
 - [ ] 测试总数 ≥ 8，全部通过
