@@ -1,0 +1,20 @@
+{
+  "appId": "com.bilibilitext.desktop",
+  "productName": "Bili2Text",
+  "directories": {
+    "output": "release"
+  },
+  "win": {
+    "target": "portable",
+    "icon": "resources/icon.ico"
+  },
+  "portable": {
+    "artifactName": "Bili2Text-Portable-x64.zip"
+  },
+  "extraResources": [
+    { "from": "../../bin/", "to": "bin/" }
+  ],
+  "files": [
+    "dist/**/*"
+  ]
+}
