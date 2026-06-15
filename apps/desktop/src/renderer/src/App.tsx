@@ -1,22 +1,5 @@
-import { useState, useEffect, useCallback } from 'react'
-
-interface BackendInfo {
-  port: number
-  token: string
-}
-
-interface AppConfig {
-  language: string
-  enabled_providers: string[]
-  default_provider: string
-  default_model: string
-  is_configured: boolean
-  data_dir?: string
-  volcengine_api_key?: string
-  volcengine_app_key?: string
-  volcengine_access_key?: string
-  volcengine_resource_id?: string
-}
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { createBackendClient, type BackendInfo, type AppConfig, type BackendClient } from './api'
 
 type Page = 'loading' | 'welcome' | 'language' | 'engine' | 'volcengine' | 'data' | 'done' | 'main'
 
@@ -24,87 +7,47 @@ function App() {
   const [backendInfo, setBackendInfo] = useState<BackendInfo | null>(null)
   const [config, setConfig] = useState<AppConfig | null>(null)
   const [page, setPage] = useState<Page>('loading')
-  const [wizardStep, setWizardStep] = useState(0)
   const [loading, setLoading] = useState(true)
-
-  const apiFetch = useCallback(
-    async (path: string, options: RequestInit = {}) => {
-      if (!backendInfo) throw new Error('Backend not connected')
-      const res = await fetch(`http://127.0.0.1:${backendInfo.port}${path}`, {
-        ...options,
-        headers: {
-          'Content-Type': 'application/json',
-          'X-API-Token': backendInfo.token,
-          ...options.headers
-        }
-      })
-      if (!res.ok) {
-        const text = await res.text()
-        throw new Error(`API error ${res.status}: ${text}`)
-      }
-      return res.json()
-    },
-    [backendInfo]
-  )
+  const clientRef = useRef<BackendClient | null>(null)
 
   useEffect(() => {
     let retries = 0
     const maxRetries = 30
 
-    function tryConnect() {
-      window.electronAPI
-        .getBackendInfo()
-        .then((info: BackendInfo) => {
-          setBackendInfo(info)
-          return fetch(`http://127.0.0.1:${info.port}/health`, {
-            headers: { 'X-API-Token': info.token }
-          })
-        })
-        .then((res: Response | void) => {
-          if (res && res.ok) {
-            return fetch(`http://127.0.0.1:${backendInfo!.port}/api/config`, {
-              headers: { 'X-API-Token': backendInfo!.token }
-            })
-          }
-          throw new Error('Backend not ready')
-        })
-        .then((res) => res && res.json())
-        .then((cfg: AppConfig) => {
-          setConfig(cfg)
-          if (cfg.is_configured) {
-            setPage('main')
-          } else {
-            setPage('welcome')
-          }
+    async function tryConnect() {
+      try {
+        const info = await window.electronAPI.getBackendInfo()
+        const client = createBackendClient(info)
+        clientRef.current = client
+
+        await client.get('/health')
+        const cfg = await client.get('/api/config') as AppConfig
+
+        setBackendInfo(info)
+        setConfig(cfg)
+        setPage(cfg.is_configured ? 'main' : 'welcome')
+        setLoading(false)
+      } catch {
+        retries++
+        if (retries < maxRetries) {
+          setTimeout(tryConnect, 800)
+        } else {
           setLoading(false)
-        })
-        .catch(() => {
-          retries++
-          if (retries < maxRetries) {
-            setTimeout(tryConnect, 800)
-          } else {
-            setLoading(false)
-            setPage('loading')
-          }
-        })
+          setPage('loading')
+        }
+      }
     }
     tryConnect()
   }, [])
 
   const saveConfig = useCallback(
-    async (update: Partial<AppConfig>) => {
-      if (!backendInfo) return
-      const result = await fetch(`http://127.0.0.1:${backendInfo.port}/api/config`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-API-Token': backendInfo.token
-        },
-        body: JSON.stringify(update)
-      })
-      return result.json()
+    async (update: Record<string, unknown>) => {
+      const client = clientRef.current
+      if (!client) throw new Error('Backend not connected')
+      const result = await client.put('/api/config', update)
+      return result as AppConfig
     },
-    [backendInfo]
+    []
   )
 
   if (loading) {
@@ -146,11 +89,11 @@ function App() {
 interface WizardProps {
   config: AppConfig | null
   backendInfo: BackendInfo | null
-  saveConfig: (update: Partial<AppConfig>) => Promise<AppConfig>
+  saveConfig: (update: Record<string, unknown>) => Promise<AppConfig>
   onComplete: () => void
 }
 
-function Wizard({ config, backendInfo, saveConfig, onComplete }: WizardProps) {
+function Wizard({ config, saveConfig, onComplete }: WizardProps) {
   const [step, setStep] = useState(0)
   const [language, setLanguage] = useState('zh-CN')
   const [providers, setProviders] = useState<string[]>(['volcengine', 'whisper'])
