@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { createBackendClient, type BackendInfo, type AppConfig, type BackendClient } from './api'
+import { createBackendClient, type BackendInfo, type AppConfig, type ProviderConfig, type BackendClient } from './api'
 
 type Page = 'loading' | 'welcome' | 'language' | 'engine' | 'volcengine' | 'data' | 'done' | 'main'
 
@@ -119,15 +119,21 @@ function Wizard({ config, saveConfig, onComplete }: WizardProps) {
     if (step < filteredSteps.length - 1) {
       setStep(step + 1)
     } else {
+      const providersConfigs: ProviderConfig[] = providers.map((name) => ({
+        name,
+        model: 'small',
+        enabled: true,
+        api_key: name === 'volcengine' ? volcApiKey : '',
+        app_key: name === 'volcengine' ? volcAppKey : '',
+        access_key: name === 'volcengine' ? volcAccessKey : '',
+        resource_id: name === 'volcengine' ? volcResourceId : '',
+      }))
       await saveConfig({
         language,
-        enabled_providers: providers,
+        providers: providersConfigs,
         default_provider: providers[0] || '',
+        default_model: 'small',
         is_configured: true,
-        volcengine_api_key: volcApiKey,
-        volcengine_app_key: volcAppKey,
-        volcengine_access_key: volcAccessKey,
-        volcengine_resource_id: volcResourceId
       })
       onComplete()
     }
