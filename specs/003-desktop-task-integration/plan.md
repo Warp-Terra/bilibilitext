@@ -1,6 +1,6 @@
 # 003-desktop-task-integration — 桌面端任务 API 对接
 
-> **状态**：计划阶段
+> **状态**：计划阶段（审阅完成，可执行）
 > **目标**：让 Electron/React 前端真正调用 002 已完成的后端任务 API，打通前端提交任务和展示结果的闭环。
 > **前提**：002-backend-transcription-api 已完成（后端 /api/tasks 可用，8 个测试通过）。
 
@@ -33,6 +33,47 @@
 - 不做文件选择器（Electron dialog）
 - 不做 PyInstaller / Windows 打包
 - 不做历史记录页、批量任务
+- 不引入 React Testing Library / jsdom 等组件测试依赖
+- 不将 `fake` provider 从 `tests.fakes` 迁移到运行时模块（留到 005/006）
+
+## 关键设计决策
+
+### 轮询语义约定
+
+`pollTaskUntilDone(client, taskId)` 的统一行为：
+- 当后端返回 `status === "completed"` 或 `status === "failed"` 时，**停止轮询并返回完整的 `TranscriptionTask` 对象**。
+- Home 通过 `task.status` 字段判断是展示结果还是展示错误，不依赖轮询函数额外抛出。
+- 只有以下情况才**抛出异常**（调用方 catch 后展示"后端不可达/网络错误"）：
+  - 网络连接失败（fetch 抛出的 `TypeError`）
+  - HTTP 状态码非 2xx（由 API client 抛出）
+  - 轮询超时（超过 `options.timeout` ms）
+
+### `fake` provider 的定位
+
+- `fake` provider 当前在 `apps/backend/b2t_adapter.py:77-83` 中实现，从 `tests.fakes` 导入。
+- **003 阶段**：可以用 fake 做端到端开发验证，这是允许的。
+- **后续打包前**：需要把 fake adapter 移出 `tests/`，或在生产 UI 中不暴露 `fake` 选项。
+- 003 不做这一步，留在 005（real pipeline integration）或 006（packaging）处理。
+
+### Home provider 列表来源
+
+- 优先从 `config.providers` 读取（即后端返回的已配置 provider 列表）。
+- **开发阶段 fallback**：如果 `config.providers` 为空或不包含 `fake`，Home 应在前端追加一个 `fake` 选项到 provider 下拉框尾部，确保 003 不依赖真实引擎就能验证闭环。
+- 追加方式：与 config 中的 providers 数组合并，去重后作为下拉选项。
+
+### 前端测试范围
+
+- 003 必做：**API client 单元测试** 和 **轮询逻辑单元测试**（纯函数，不依赖 DOM）。
+- 003 **不做**：Home 组件测试（需要 React Testing Library、jsdom 等）。这些依赖等后续任务统一引入，避免 003 范围膨胀。
+
+### API client 错误解析规则
+
+后端 FastAPI 错误响应格式为 `{ detail: "..." }`。client 在非 2xx 响应时应：
+1. 先尝试解析 `response.json()` 取 `detail` 字段作为错误消息。
+2. 如果 JSON 解析失败，fallback 到 `response.statusText`。
+3. 如果两者都为空，使用 `HTTP ${status}` 作为兜底。
+
+---
 
 ## 任务拆分
 
@@ -43,25 +84,35 @@
 **需要做的**：
 - 新建 `apps/desktop/src/renderer/src/api.ts`。
 - 定义前端类型：
-  - `BackendInfo` — backend 的端口和 token。
+  - `BackendInfo` — backend 的端口和 token。**复用 `src/preload/index.d.ts` 中已有的 `BackendInfo` 类型**，不在 api.ts 中重复定义。
   - `AppConfig`、`ProviderConfig` — 配置结构（与后端 `api/config.py` 对齐）。
   - `TranscriptionTask` — 任务对象（id、source、provider、model、status、progress、message、result_text、result_path、error_message）。
-  - `TranscribePayload` — 提交任务请求体。
-  - `CreateTaskResponse` — 后端 `POST /api/tasks/transcribe` 的返回。
+  - `TranscribePayload` — 提交任务请求体（`{ source, provider, model }`）。
+  - `CreateTaskResponse` — 后端 `POST /api/tasks/transcribe` 的返回（`{ task_id, status }`）。
+  - `ApiError` — 自定义错误类，携带 `status` 和 `message`。
 - 导出工厂函数 `createBackendClient(info, fetcher?)`，返回一个 `BackendClient` 对象，包含 `.get()`、`.post()`、`.put()` 方法，每个方法：
   - 自动拼接 `http://127.0.0.1:{port}{path}`。
   - 自动设置 `Content-Type: application/json` 和 `X-API-Token`。
-  - 自动检查 HTTP 状态码，非 2xx 抛出统一错误。
+  - 非 2xx 响应时，按上述"错误解析规则"抛出 `ApiError`。
 - 导出轮询函数 `pollTaskUntilDone(client, taskId, options?)`：
-  - 定期调用 `GET /api/tasks/{task_id}`。
-  - 当状态为 `completed` 或 `failed` 时停止并返回任务对象。
-  - 超时抛出"任务查询超时"错误。
+  - 每隔 `options.interval`（默认 1000ms）调用 `GET /api/tasks/{task_id}`。
+  - `completed` 或 `failed` → 停止并返回 `TranscriptionTask`。
+  - 超过 `options.timeout`（默认 60s）→ 抛出"任务查询超时"错误。
+  - 网络/HTTP 错误 → 直接向上抛出。
 
 **需要覆盖的测试**：
-- API client 自动拼接 base URL 和添加 token header。
-- API client 对非 2xx 响应抛出错误。
-- 轮询在 `completed` 时停止并返回数据。
-- 轮询在 `failed` 时停止并返回错误信息。
+- API client 自动拼接 base URL 和添加 `X-API-Token` header。
+- API client 对非 2xx 响应抛出 `ApiError`（含 `detail` 解析）。
+- `pollTaskUntilDone` 在 `status === "completed"` 时停止并返回任务对象。
+- `pollTaskUntilDone` 在 `status === "failed"` 时停止并返回任务对象（非抛异常）。
+
+**执行步骤**：
+1. `cd apps/desktop && pnpm add -D vitest` 安装 vitest。
+2. 在 `package.json` 中新增 `"test": "vitest run"` 脚本。
+3. 新建 `api.ts` 和 `api.test.ts`。
+4. 运行 `pnpm run test` 验证测试通过。
+5. 运行 `pnpm run lint`（即 `tsc --noEmit`）验证类型无误。
+6. 提交：`git add apps/desktop/src/renderer/src/api.ts apps/desktop/src/renderer/src/api.test.ts apps/desktop/package.json apps/desktop/pnpm-lock.yaml && git commit -m "feat: 新增前端 API client 和单元测试"`
 
 **涉及文件**：
 | 文件 | 操作 |
@@ -70,6 +121,7 @@
 | `apps/desktop/src/renderer/src/api.test.ts` | 新建 |
 | `apps/desktop/src/renderer/src/App.tsx` | 后续 task 会引用 api.ts |
 | `apps/desktop/package.json` | 添加 `vitest` 依赖和 `test` 脚本 |
+| `apps/desktop/pnpm-lock.yaml` | 依赖锁文件自动更新 |
 
 ---
 
@@ -175,9 +227,11 @@
   3. 轮询到 `completed` → 更新结果展示。
   4. 轮询到 `failed` → 更新错误展示。
 
-**默认 provider**：
-- 003 阶段使用 `fake` provider 做端到端验证。
-- 确保后端配置中 `fake` provider 可用，或者在前端硬编码一个 fallback。
+**Home provider 列表合并逻辑**：
+- 从 `config.providers` 读取已启用 provider 列表作为下拉选项来源。
+- **开发阶段 fallback**：如果 config 中不包含 `fake`，在前端追加一条 `{ name: "fake", model: "small", enabled: true }` 到下拉框尾部。确保 003 不依赖真实引擎即可验证全流程。
+- 去重依据：`name` 字段，config 中已有则不再追加。
+- 展示时根据 `enabled` 字段决定是否加"（未配置）"后缀。
 
 **涉及文件**：
 | 文件 | 操作 |
@@ -218,21 +272,24 @@
 
 **目标**：确保新增代码有测试覆盖，现有测试不退化。
 
-**需要做的测试**：
+**测试范围**：
 
-**前端测试（Vitest）**：
+**前端测试（Vitest）— 必做**：
 - API client 单元测试：
-  - base URL + token header 正确追加。
-  - 非 2xx 响应抛出错误。
-- 轮询逻辑测试：
-  - 任务 `completed` 时正常结束并返回结果。
-  - 任务 `failed` 时正常结束并返回错误。
-- Home 组件功能测试（可选，放在后续任务也可）：
-  - 输入框绑定、provider/model 选择、按钮 disabled 状态。
+  - base URL + `X-API-Token` header 正确追加。
+  - 非 2xx 响应抛出 `ApiError`（验证 `detail` 字段优先解析，JSON 解析失败时 fallback 到 `statusText`）。
+- 轮询逻辑单元测试：
+  - 任务 `completed` 时停止并返回 `TranscriptionTask`。
+  - 任务 `failed` 时停止并返回 `TranscriptionTask`（非抛异常）。
+  - 超时场景抛出错误。
+- 使用 `vitest` + 注入 `fetcher` mock，不依赖真实 backend。
+
+**前端测试 — 不做**：
+- **不引入 React Testing Library、jsdom 等组件测试依赖**。Home 组件的交互测试（输入框绑定、provider/model 选择、按钮 disabled 状态）放到后续任务统一处理。
 
 **前端验证**：
-- `tsc --noEmit` 通过，零类型错误。
-- `electron-vite build` 构建成功。
+- `cd apps/desktop && npx tsc --noEmit` 通过，零类型错误。
+- `cd apps/desktop && npx electron-vite build` 构建成功。
 
 **后端验证**：
 - 8 个已有测试全部通过：
@@ -241,15 +298,20 @@
   ```
   预期：`8 passed`
 
-**手动验证（Windows / WSL）**：
-- 启动后端（如果 WSL 中可运行）。
-- 启动前端 dev 模式。
-- 在 Home 页面输入一个本地音频路径或测试路径。
-- 选择 provider `fake`。
-- 点击开始转写。
-- 观察状态从 `queued` → `transcribing` → `completed`。
-- 查看 result_text 展示。
-- 如果是错误路径，观察 failed 状态和 error_message。
+**手动验证（WSL）**：
+- 启动后端：`cd apps/backend && PYTHONPATH="" uv run uvicorn main:app --reload`。
+- 启动前端 dev 模式：`cd apps/desktop && pnpm run dev`。
+- 在 Home 页面选择 provider `fake`，输入任意文本作为 source。
+- 点击"开始转写"，观察状态流转：`queued` → `transcribing` → `completed`。
+- 查看 `result_text` 展示（应为 `[transcribed from ...]` 格式）。
+- 验证失败场景：提交空 source，确认前端提示用户而非发送请求。
+
+**执行步骤**：
+1. 编写测试文件和实现代码。
+2. `cd apps/desktop && pnpm run test` 验证前端测试通过。
+3. `cd apps/desktop && pnpm run lint` 验证类型检查通过。
+4. `cd apps/backend && PYTHONPATH="" uv run python -m pytest -q` 验证后端测试通过。
+5. 提交。
 
 **涉及文件**：
 | 文件 | 操作 |
